@@ -136,12 +136,6 @@ local function room_asset_name(name)
     :gsub("{", "_")
 end
 
-local function enemy_asset_name(name)
-  return tostring(name or ""):lower()
-    :gsub(" ", "_")
-    :gsub("'", "_")
-end
-
 local function character_asset_name(name)
   return tostring(name or ""):lower()
     :gsub("[^%w]+", "_")
@@ -201,7 +195,7 @@ local function current_content_prefixes()
         priority = 0,
       }
       add_exact_priority(exact,
-        "mobs/" .. enemy_vnum .. "_" .. enemy_asset_name(enemy.name) .. ".png", 0)
+        DD_GUI.enemy_portrait_path(enemy_vnum, enemy.name), 0)
     end
   end
 
