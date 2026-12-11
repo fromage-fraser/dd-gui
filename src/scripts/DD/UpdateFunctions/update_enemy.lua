@@ -83,15 +83,8 @@ function update_enemy()
                 -- Newer GMCP payloads call this vnum; older ones call it isnpc.
                 -- Zero means the enemy is a player and has no mob portrait.
                 if enemy_vnum ~= 0 then
-                        enemy_image = asset_path("mobs/"
-                        ..enemy_vnum
-                        .."_"
-                        ..string.lower(string.gsub(enemy.name, " ", "_"))
-                        ..".png")
+                        enemy_image = asset_path(DD_GUI.enemy_portrait_path(enemy_vnum, enemy.name))
                 end
-
-                enemy_image = string.gsub(enemy_image, "'", "_")
-                --display(enemy_image)
 
                 EnemyTPConsoleTop:clear()
 
