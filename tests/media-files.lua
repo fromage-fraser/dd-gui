@@ -79,4 +79,20 @@ assert(log:find("https://example.test/audio/bell.ogg", 1, true))
 tabs:switch_tab("affects")
 fire(f.expiry)
 assert(tabs.tab_buttons.files.hidden and tabs.current_tab == "affects")
+DD_GUI.content_download_active = true
+DD_GUI.content_download_path = ms_path .. "/old.png"
+downloadQueue[1] = {url = CONTENT_BASE .. "next.ogg", saveto = ms_path .. "/next.ogg"}
+dofile("src/scripts/DD/GetCustomContent.lua")
+assert(f.active.name == "old.png" and f.total == 2 and f.available)
+local watchdog = next_id
+handlers.sysDownloadFileProgress(nil, f.active.url, 100, 200)
+fire(watchdog)
+assert(f.active.name == "old.png")
+fire(next_id)
+assert(f.failed == 1)
+fire(DD_GUI.content_download_timer)
+assert(f.active.name == "next.ogg")
+onDownloadDone(nil, f.active.path, 512)
+fire(DD_GUI.content_download_timer)
+assert(not DD_GUI.content_download_active and f.saved == 1)
 print("Media Files checks passed")
