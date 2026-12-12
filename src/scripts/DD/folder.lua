@@ -9,7 +9,7 @@ mudlet.mapper_script = true
 
 -- Mudlet builds without getPackageInfo() still need a reliable way to show
 -- the installed GUI version and decide whether bootstrap() may be reused.
-DD_GUI.package_version = "0.0.142"
+DD_GUI.package_version = "0.0.143"
 
 local profile_path = string.gsub(tostring(getMudletHomeDir() or ""), "\\", "/")
 local package_path = profile_path .. "/DD_GUI"
@@ -278,7 +278,10 @@ end
 
 function DD_GUI.asset_path(relative_path)
         local relative = tostring(relative_path or ""):gsub("\\", "/")
-        local persistent_path = content_path .. "/" .. relative
+        local cached = DD_GUI.media_cache_relative(relative)
+        if not cached then return "" end
+        local persistent_path = content_path .. "/" .. cached
+        if cached ~= relative then return persistent_path end
         if lfs.attributes(persistent_path, "mode") == "file" then
                 return persistent_path
         end
