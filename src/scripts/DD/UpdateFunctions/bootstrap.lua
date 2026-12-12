@@ -346,7 +346,7 @@ end
 
 DD_GUI.show_current_roots = dd_gui_show_current_roots
 
-local function dd_gui_bootstrap_impl()
+local function dd_gui_bootstrap_impl(source)
         remove_conflicting_generic_mapper()
 
         local package_version = dd_gui_installed_version()
@@ -364,6 +364,7 @@ local function dd_gui_bootstrap_impl()
                 end
 
                 dd_gui_show_current_roots()
+                if source ~= "focus" then get_custom_content(source == nil) end
                 -- Keep repeated bootstrap requests out of the event that
                 -- delivered GMCP/package-install data. A deferred settle
                 -- pass lets Mudlet finish its own widget/layout repaint first.
@@ -425,7 +426,7 @@ local function dd_gui_bootstrap_impl()
         if DD_GUI.apply_mapper_theme then
                 DD_GUI.apply_mapper_theme()
         end
-        get_custom_content()
+        get_custom_content(source == nil)
         if DD_GUI.Mapper and DD_GUI.Mapper.setColor then
                 DD_GUI.Mapper:setColor(0, 0, 0, 255)
         end
@@ -483,13 +484,13 @@ local function dd_gui_bootstrap_impl()
         end)
 end
 
-function bootstrap()
+function bootstrap(source)
         if DD_GUI.bootstrap_in_progress then
                 return
         end
 
         DD_GUI.bootstrap_in_progress = true
-        local ok, error_message = pcall(dd_gui_bootstrap_impl)
+        local ok, error_message = pcall(dd_gui_bootstrap_impl, source)
         DD_GUI.bootstrap_in_progress = false
         if not ok then
                 DD_GUI.last_bootstrap_error = tostring(error_message)

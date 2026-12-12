@@ -79,7 +79,7 @@ function update_vitals()
         -- all roots, borders, and gauge columns are restored together.
         lost_focus = false
         if type(bootstrap) == "function" then
-                bootstrap()
+                bootstrap("focus")
                 return
         end
     end
