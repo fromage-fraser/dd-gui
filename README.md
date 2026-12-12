@@ -407,6 +407,29 @@ Custom room images use the 56:30 display ratio; 560x300 pngs are recommended and
 Default sector-type based images use the same 56:30 ratio, are stored in `DD_GUI_Content\environments\`, and have the naming structure (all lowercase):
 `sectornumber_sect_nameofsectortype.png`, e.g. `9_sect_air.png`.
 
+**Object inspection art:** `look lute`, `read lute`, `examine lute`, an
+immortal's `ostat lute`, or a successful vault `inspect lute` can show artwork
+in the room/enemy image area. It fades through black, stays for four seconds,
+then reveals the current room or enemy. The combat gauge remains live.
+There is no placeholder or request for an unknown filename.
+
+Place one PNG per object prototype in `custom/items/<vnum>_<label>.png`;
+for example, `items/916_a_lute.png`. The ID selects the image, so renamed
+instances and command aliases use the same art. Files sync into the profile's
+`DD_GUI_Content/items/` cache. Inspecting a known uncached image promotes
+it ahead of background files without interrupting the file already in flight.
+
+For extra descriptions use `items/extras/room/<room-vnum>_<key>.png` or
+`items/extras/item/<object-vnum>_<key>.png`. The key is the **first keyword
+of the matched extra description**, lowercased, with characters other than
+ASCII letters, digits and hyphens replaced by underscores. Keep first keywords
+distinct within an owner. For example, an extra listed as `runes inscription`
+on the lute resolves to `items/extras/item/916_runes.png` through either
+keyword. Missing object-detail art falls back to the object portrait; a room
+detail with no artwork leaves the room visible. DD4 sends a one-shot
+`Char.Inspection` GMCP event with `owner`, `vnum` and `detail` only after
+resolving the target. Other clients can ignore it.
+
 Custom mobile/enemy images use the 56:30 display ratio; 560x300 pngs are recommended and have the naming structure (all lowercase):
 `vnum_name_of_mobile.png`, e.g. `1_puff.png`. Replace any `'`s in the mob's name with an underscore in the image file name.
 

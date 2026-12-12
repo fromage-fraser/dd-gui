@@ -272,6 +272,7 @@ function DD_GUI.prioritize_content_queue(force)
     local relative = (item.relative or relative_content_path(item.saveto)):lower()
 
     local priority = exact[relative] or 100
+    if DD_GUI.Inspection and DD_GUI.Inspection.wanted == item.relative then priority = -2 end
     for _, candidate in ipairs(prefixes) do
       if relative:sub(1, #candidate.value) == candidate.value then
         priority = math.min(priority, candidate.priority)
@@ -326,6 +327,7 @@ function onDownloadDone(_, filename, bytes)
 
   DD_GUI.Files:finish(bytes, nil, #downloadQueue)
   set_active_download(nil)
+  if DD_GUI.Inspection then DD_GUI.Inspection:downloaded(filename) end
   -- Yield to the client event loop before starting another request.
   schedule_next_download()
 end
@@ -401,6 +403,9 @@ local function process_file_list_chunk(scan)
       local existing_path = DD_GUI.asset_path(relPath)
       if existing_path ~= "" then
         local size = tonumber(sizeStr)
+        if DD_GUI.Inspection and relPath:sub(1, 6) == "items/" then
+          DD_GUI.Inspection:index(scan.art, relPath, size)
+        end
         if size ~= lfs.attributes(existing_path, "size") then
           table.insert(downloadQueue, media_item(relPath, size))
         end
@@ -417,7 +422,9 @@ local function process_file_list_chunk(scan)
   end
 
   DD_GUI.content_manifest_scan = nil
+  if DD_GUI.Inspection then DD_GUI.Inspection.catalog = scan.art end
   DD_GUI.prioritize_content_queue(true)
+  if DD_GUI.Inspection then DD_GUI.Inspection:resolve() end
   schedule_next_download(0)
 end
 
@@ -432,6 +439,7 @@ function process_file_list()
   local scan = {
     lines = lines_from(FILELIST_LOCAL),
     index = 1,
+    art = {},
   }
   DD_GUI.content_manifest_scan = scan
 
@@ -439,6 +447,26 @@ function process_file_list()
   -- filesystem stat in the download-completion callback, which could freeze
   -- Mudlet for a large profile even when the cache was already complete.
   process_file_list_chunk(scan)
+end
+
+-- Promote a manifest entry, or re-fetch it if its cached copy disappeared.
+function DD_GUI.request_inspection_media(relative, size)
+  local item = media_item(relative, size)
+  if not item or is_same_download(item.saveto, active_download_path) then return end
+  for i, queued in ipairs(downloadQueue) do
+    if queued.saveto == item.saveto then
+      table.insert(downloadQueue, 1, table.remove(downloadQueue, i))
+      return
+    end
+  end
+  if DD_GUI.content_manifest_scan or isDownloadingFileList then return end
+  if DD_GUI.Files.batch then
+    DD_GUI.Files.total = DD_GUI.Files.total + 1
+    DD_GUI.Files.expected_bytes = DD_GUI.Files.expected_bytes + size
+  end
+  table.insert(downloadQueue, 1, item)
+  DD_GUI.content_download_active = true
+  schedule_next_download(0)
 end
 
 function start_next_download()
@@ -449,7 +477,11 @@ function start_next_download()
   if #downloadQueue == 0 then
     set_active_download(nil)
     DD_GUI.content_download_active = false
-    --cecho("\n<white>All downloads completed.\n")
+    -- An upgrade can inherit a batch whose manifest predates item indexing.
+    if DD_GUI.Inspection and not DD_GUI.Inspection.catalog and not DD_GUI.content_index_retry then
+      DD_GUI.content_index_retry = true
+      get_custom_content()
+    end
     return
   end
   local nextDownload = table.remove(downloadQueue, 1)

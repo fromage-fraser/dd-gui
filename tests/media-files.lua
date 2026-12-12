@@ -29,6 +29,7 @@ end
 dofile("src/scripts/DD/folder.lua")
 dofile("src/scripts/DD/AssetPaths.lua")
 dofile("src/scripts/DD/MediaFiles.lua")
+dofile("src/scripts/DD/Inspection.lua")
 dofile("src/scripts/DD/DD_GUI.AffectsBox.lua")
 dofile("src/scripts/DD/GetCustomContent.lua")
 local f, tabs = DD_GUI.Files, DD_GUI.Affects
@@ -156,4 +157,38 @@ assert(f.rows[1].percent == 50 and f.rows[2].tip:find("native&amp;20.ogg", 1, tr
 assert(f.total == 21 and f.gauge.percent == 75 and f.gauge.tip:find("1 remaining"))
 onDownloadDone(nil, requested.path, 200)
 assert(f.gauge.percent == 100 and f.gauge.tip:find("400 B / 400 B"))
+fire(DD_GUI.content_download_timer)
+
+local art = DD_GUI.Inspection
+local displayed
+art.show = function(self, path) self:stop(); displayed = path end
+rows = {"70|mobs/1_test.png", "287928|items/916_a_lute.png",
+  "500|items/extras/item/916_runes.png", "123|items/extras/room/22_runes.png"}
+gmcp.Room = {Info={vnum=22}}
+manifest()
+art:inspect({owner="item", vnum=916, detail=""})
+assert(art.wanted == "items/916_a_lute.png" and downloadQueue[1].relative == art.wanted)
+onDownloadDone(nil, f.active.path, 70)
+fire(DD_GUI.content_download_timer)
+local lute = f.active.path
+disk[lute] = 287928
+onDownloadDone(nil, lute, 287928)
+assert(displayed == lute)
+displayed=nil
+art:inspect({owner="room", vnum=22, detail="missing"})
+assert(not displayed and not art.wanted)
+art:inspect({owner="item", vnum=916, detail="missing"})
+assert(displayed == lute)
+art:inspect({owner="item", vnum=916, detail="runes"})
+assert(art.wanted == "items/extras/item/916_runes.png")
+art:inspect({owner="room", vnum=22, detail="runes"})
+assert(art.wanted == "items/extras/room/22_runes.png")
+gmcp.Room.Info.vnum = 24
+art:resolve()
+assert(not art.request)
+art:inspect({owner="item", vnum=111, detail=""})
+assert(not art.wanted and not art.request)
+disk[lute] = nil
+art:inspect({owner="item", vnum=916, detail=""})
+assert(downloadQueue[1].relative == "items/916_a_lute.png" and f.total == 5)
 print("Media Files checks passed")

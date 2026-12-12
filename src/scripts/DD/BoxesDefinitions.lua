@@ -159,6 +159,7 @@ local function raise_data_surfaces()
                 raise_widget(widget)
         end
 
+        if DD_GUI.Inspection then DD_GUI.Inspection:raise() end
         if DD_GUI and DD_GUI.PortraitConditionIcons then
                 for _, state in pairs(DD_GUI.PortraitConditionIcons) do
                         for _, widget in ipairs(state.surfaces or {}) do
