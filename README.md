@@ -439,6 +439,13 @@ detail with no artwork leaves the room visible. DD4 sends a one-shot
 `Char.Inspection` GMCP event with `owner`, `vnum` and `detail` only after
 resolving the target. Other clients can ignore it.
 
+Looking at a visible NPC (`look <mob>`) previews its portrait, name and HITS
+bar for four seconds using the same fades as object art. Health is a snapshot
+of that individual at the moment of inspection; no level is shown. The
+default mob portrait is used when there is no matching artwork. The preview
+does not start combat or change targets; the current room or enemy returns
+afterward. Looking at players or listing the room does not trigger a preview.
+
 Custom mobile/enemy images use the 56:30 display ratio; 560x300 pngs are recommended and have the naming structure (all lowercase):
 `vnum_name_of_mobile.png`, e.g. `1_puff.png`. Replace any `'`s in the mob's name with an underscore in the image file name.
 

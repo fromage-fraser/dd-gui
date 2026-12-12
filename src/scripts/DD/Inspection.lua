@@ -7,6 +7,16 @@ local extra_root = {room = "custom_rooms/extras/room/", item = "items/extras/ite
 -- Index only catalogued images. The slug is descriptive; the identity is the
 -- prototype vnum (plus the owner and first matched keyword for extra art).
 function Art:index(catalog, path, size)
+  local mob = path:match("^mobs/(%d+)_[^/]+%.png$")
+  if mob then
+    local entry = {path=path, size=size}
+    catalog[path] = entry
+    -- Some vnums have multiple portraits. Only fall back by ID if unambiguous.
+    local key = "mob:" .. mob
+    if catalog[key] == nil then catalog[key] = entry
+    elseif catalog[key] and catalog[key].path ~= path then catalog[key] = false end
+    return
+  end
   local id = path:match("^items/(%d+)_[^/]+%.png$")
   local owner, detail = "item", ""
   if not id then
@@ -26,6 +36,7 @@ function Art:stop()
   self.request, self.wanted, self.displayed = nil, nil, nil
   if self.canvas then self.canvas:hide(); self.shade:hide() end
   if self.caption then self.caption:hide() end
+  if self.health then self.health:hide() end
   self.fields, self.columns, self.caption_mode = nil, nil, nil
 end
 
@@ -36,6 +47,7 @@ function Art:clear_layers()
     self.canvas:delete()
     self.shade:delete()
     if self.caption then self.caption:delete(); self.caption = nil end
+    if self.health then self.health:delete(); self.health = nil end
     self.canvas, self.picture, self.shade = nil, nil, nil
   end
 end
@@ -56,14 +68,21 @@ function Art:layers()
   self.caption = Geyser.MiniConsole:new({name="DD_GUI.Inspection.Caption", x="4%", y="72%",
     width="92%", height="25%", fontSize=10, color="black", autoWrap=false, scrollBar=false}, DD_GUI.EnemyBox)
   if DD_GUI.Theme then DD_GUI.Theme:style_console(self.caption, 10) end
+  self.health = Geyser.Gauge:new({name="DD_GUI.Inspection.Health", x="4%", y="85%",
+    width="92%", height="10%", strict=true}, DD_GUI.EnemyBox)
+  local theme = DD_GUI.Theme
+  self.health.back:setStyleSheet(theme:gauge_back_css())
+  theme:style_label(self.health.text, 9, true)
+  self.health.text:setFgColor("white")
+  self.health.text:setAlignment("center")
+  self.health:hide()
   self.caption:hide()
   self.canvas:hide()
   self.shade:hide()
 end
 
 local function caption_fields(data)
-  if data.owner ~= "item" or type(data.name) ~= "string" or type(data.type) ~= "string"
-      or not tonumber(data.weight) or not tonumber(data.value) or not tonumber(data.level) then return end
+  if type(data.name) ~= "string" then return end
   local function plain(s)
     return (s:gsub("\27%[[%d;]*m", ""):gsub("{[xXrRgGyYbBmMcCwWD]", ""):gsub("%s+", " "):match("^%s*(.-)%s*$"))
   end
@@ -73,6 +92,16 @@ local function caption_fields(data)
       return prefix .. text.upper(first)
     end))
   end
+  if data.owner == "mob" then
+    local hp, max = tonumber(data.hp), tonumber(data.maxhp)
+    if hp and max then
+      return {mob=true, name=display_title(data.name),
+        ratio=max > 0 and math.max(0, math.min(1, hp / max)) or 0}
+    end
+    return
+  end
+  if data.owner ~= "item" or type(data.type) ~= "string"
+      or not tonumber(data.weight) or not tonumber(data.value) or not tonumber(data.level) then return end
   return {name=display_title(data.name), type=display_title(data.type),
     weight=tostring(data.weight), value=tostring(data.value), level=tostring(data.level)}
 end
@@ -105,6 +134,7 @@ function Art:draw_caption()
     c:echo(value)
     pos = pos + gap + #label + 2 + cells(value)
   end
+  if f.mob then field("Name", fit(f.name, cols-6)); return end
   local typewidth = 6 + cells(f.type)
   local mid = math.floor(cols * 0.40)
   local typecol = math.max(mid, 8 + cells(f.name))
@@ -132,12 +162,13 @@ function Art:raise()
   if not self.displayed then return end
   if self.fields and self.caption_mode ~= DD_GUI.enemy_panel_mode then
     self.caption_mode, self.columns = DD_GUI.enemy_panel_mode, nil
-    local combat = self.caption_mode == "combat"
-    self.caption:resize("92%", combat and "13%" or "25%")
-    self.shade:resize("92%", combat and "79%" or "91%")
+    local keep_combat_bar = self.caption_mode == "combat" and not self.fields.mob
+    self.caption:resize("92%", keep_combat_bar and "13%" or "25%")
+    self.shade:resize("92%", keep_combat_bar and "79%" or "91%")
   end
   if not self.canvas.hidden then self.canvas:raiseAll() end
   if self.fields and not self.caption.hidden then self:draw_caption(); self.caption:raise() end
+  if self.fields and self.fields.mob and not self.caption.hidden then self.health:raiseAll() end
   if not self.shade.hidden then self.shade:raise() end
 end
 
@@ -174,6 +205,12 @@ function Art:show(path, fields)
       x_ratio=0, y_ratio=0, width_ratio=1, height_ratio=1, align_x="center", align_y="center", stretch=false})
     self.canvas:show()
     if fields then self.caption:show() end
+    if fields and fields.mob then
+      local theme = DD_GUI.Theme
+      self.health.front:setStyleSheet(theme:gauge_front_css(theme:gauge_fill_color(theme.colors.hp, fields.ratio)))
+      self.health:setValue(fields.ratio * 100, 100, "HITS")
+      self.health:show()
+    end
     self:raise()
     fade(255, 0, function()
       self.shade:hide()
@@ -181,6 +218,7 @@ function Art:show(path, fields)
         fade(0, 255, function()
           self.canvas:hide()
           self.caption:hide()
+          self.health:hide()
           fade(255, 0, function() self:stop() end)
         end)
       end)
@@ -196,8 +234,14 @@ function Art:resolve()
   local r = self.request
   if not r or not self.catalog then return end
   if r.room ~= room_id() then self:stop(); return end
-  local base = r.owner .. ":" .. r.id .. ":"
-  local asset = self.catalog[base .. r.detail] or (r.owner == "item" and self.catalog[base])
+  local asset
+  if r.owner == "mob" then
+    asset = self.catalog[r.portrait] or self.catalog["mob:" .. r.id]
+    if not asset then self:show(DD_GUI.asset_path("mobs/0_default.png"), r.fields); return end
+  else
+    local base = r.owner .. ":" .. r.id .. ":"
+    asset = self.catalog[base .. r.detail] or (r.owner == "item" and self.catalog[base])
+  end
   if not asset then self:stop(); return end
   local path = DD_GUI.asset_path(asset.path)
   if path ~= "" and lfs.attributes(path, "size") == asset.size then
@@ -235,15 +279,33 @@ end
 function Art:inspect(data)
   if type(data) ~= "table" then return end
   local owner, id, detail = data.owner, tostring(data.vnum or ""), data.detail or ""
-  if (owner ~= "room" and owner ~= "item") or not id:match("^%d+$")
+  if (owner ~= "room" and owner ~= "item" and owner ~= "mob") or not id:match("^%d+$")
       or type(detail) ~= "string" or not detail:match("^[a-z0-9_%-]*$") then return end
+  local fields = caption_fields(data)
+  if owner == "mob" and (not fields or detail ~= "" or tonumber(id) == 0) then return end
   self:stop()
-  self.request = {owner=owner, id=id, detail=detail, room=room_id(), fields=caption_fields(data)}
+  self.request = {owner=owner, id=id, detail=detail, room=room_id(), fields=fields}
+  if owner == "mob" then self.request.portrait = DD_GUI.enemy_portrait_path(id, data.name) end
   if not self.catalog then
-    local asset = cached_entry(owner, id, detail)
-    if asset then self:show(DD_GUI.asset_path(asset.path), self.request.fields); return end
+    if owner == "mob" then
+      local rel = self.request.portrait
+      if rel:match("^mobs/%d+_[^/\\]+%.png$") then
+        local path = DD_GUI.asset_path(rel)
+        if lfs.attributes(path, "mode") == "file" then self:show(path, fields); return end
+      end
+    else
+      local asset = cached_entry(owner, id, detail)
+      if asset then self:show(DD_GUI.asset_path(asset.path), fields); return end
+    end
   end
-  self.expiry = tempTimer(15, function() self.expiry=nil; self:stop() end)
+  self.expiry = tempTimer(15, function()
+    self.expiry = nil
+    if owner == "mob" and self.request and self.request.room == room_id() then
+      self:show(DD_GUI.asset_path("mobs/0_default.png"), fields)
+    else
+      self:stop()
+    end
+  end)
   self:resolve()
 end
 

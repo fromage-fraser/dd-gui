@@ -162,6 +162,7 @@ assert(f.gauge.percent == 100 and f.gauge.tip:find("400 B / 400 B"))
 fire(DD_GUI.content_download_timer)
 
 local art = DD_GUI.Inspection
+local show_art = art.show
 local displayed, fields
 art.show = function(self, path, metadata) self:stop(); displayed, fields = path, metadata end
 rows = {"70|mobs/1_test.png", "287928|items/916_a_lute.png",
@@ -286,4 +287,45 @@ for owner, path in pairs({item=object_extra, room=room_extra}) do
   art:inspect({owner=owner, vnum=910, detail="throne"})
   assert(displayed == ms_path .. "/" .. path)
 end
+-- A mob's instance health and name are independent of the combat surface.
+local portrait = "mobs/3123_the_guard.png"
+art.catalog = {}
+art:index(art.catalog, portrait, 4096)
+disk[ms_path .. "/" .. portrait] = 4096
+local mob = {owner="mob", vnum=3123, name="the guard", hp=7, maxhp=20, level=85}
+art:inspect(mob)
+assert(displayed == ms_path.."/"..portrait and fields.name=="The guard" and fields.ratio==0.35 and not fields.level)
+art:index(art.catalog, "mobs/3123_a_second_guard.png", 500)
+art:inspect(mob)
+assert(displayed == ms_path.."/"..portrait)
+mob.name, mob.hp, mob.maxhp = "someone else", -1, 0
+art:inspect(mob)
+assert(displayed == DD_GUI.asset_path("mobs/0_default.png") and fields.ratio==0)
+mob.name, mob.hp, mob.maxhp = "the guard", 27, 20
+art:inspect(mob)
+assert(fields.ratio==1)
+local metadata=fields
+local function layer()
+  local w=widget()
+  w.raise, w.raiseAll, w.setStyleSheet=noop,noop,noop
+  return w
+end
+art.canvas,art.picture,art.caption,art.shade,art.health=layer(),layer(),layer(),layer(),layer()
+art.caption.getColumnCount=function() return 45 end
+art.caption.clear=function() printed="" end
+art.caption.cecho=function(_,s) printed=printed..s:gsub("<white>", "") end
+art.caption.echo=function(_,s) printed=printed..s end
+art.health.front=layer()
+art.health.setValue=function(w,hp,max,text) w.hp,w.max,w.text=hp,max,text end
+DD_GUI.EnemyBox, DD_GUI.ImageFit, DD_GUI.enemy_panel_mode = {}, {set=noop}, "combat"
+DD_GUI.Theme.colors, DD_GUI.Theme.gauge_fill_color = {hp="red"}, noop
+getImageSize=function() return 560,300 end
+art.show=show_art
+art:show(displayed, metadata)
+assert(art.health.hidden)
+while art.shade.hidden==false do fire(art.timer) end
+assert(not art.health.hidden and art.health.hp==100 and art.health.text=="HITS")
+assert(printed=="Name: The guard" and DD_GUI.enemy_panel_mode=="combat")
+while art.timer do fire(art.timer) end
+assert(art.health.hidden and art.caption.hidden and art.canvas.hidden and DD_GUI.enemy_panel_mode=="combat")
 print("Media Files checks passed")
