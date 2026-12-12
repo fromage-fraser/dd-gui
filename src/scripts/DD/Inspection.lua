@@ -23,6 +23,8 @@ function Art:stop()
   if self.expiry then killTimer(self.expiry); self.expiry = nil end
   self.request, self.wanted, self.displayed = nil, nil, nil
   if self.canvas then self.canvas:hide(); self.shade:hide() end
+  if self.caption then self.caption:hide() end
+  self.fields, self.columns, self.caption_mode = nil, nil, nil
 end
 
 function Art:clear_layers()
@@ -31,6 +33,7 @@ function Art:clear_layers()
     DD_GUI.ImageFit.widgets[self.picture.name] = nil
     self.canvas:delete()
     self.shade:delete()
+    if self.caption then self.caption:delete(); self.caption = nil end
     self.canvas, self.picture, self.shade = nil, nil, nil
   end
 end
@@ -48,23 +51,98 @@ function Art:layers()
   self.picture = Geyser.MiniConsole:new({name="DD_GUI.Inspection.Picture", x=0, y=0,
     width="100%", height="100%", color="black", scrollBar=false, autoWrap=false}, self.canvas)
   self.shade = label("Shade", DD_GUI.EnemyBox, "4%", "6%", "92%", "63%")
+  self.caption = Geyser.MiniConsole:new({name="DD_GUI.Inspection.Caption", x="4%", y="72%",
+    width="92%", height="25%", fontSize=10, color="black", autoWrap=false, scrollBar=false}, DD_GUI.EnemyBox)
+  if DD_GUI.Theme then DD_GUI.Theme:style_console(self.caption, 10) end
+  self.caption:hide()
   self.canvas:hide()
   self.shade:hide()
 end
 
+local function caption_fields(data)
+  if data.owner ~= "item" or type(data.name) ~= "string" or type(data.type) ~= "string"
+      or not tonumber(data.weight) or not tonumber(data.value) or not tonumber(data.level) then return end
+  local function plain(s)
+    return (s:gsub("\27%[[%d;]*m", ""):gsub("{[xXrRgGyYbBmMcCwWD]", ""):gsub("%s+", " "):match("^%s*(.-)%s*$"))
+  end
+  return {name=plain(data.name), type=plain(data.type):gsub("^%l", string.upper),
+    weight=tostring(data.weight), value=tostring(data.value), level=tostring(data.level)}
+end
+
+-- Lay out in the same monospace cells as the room console. Keep values literal
+-- (an item named "<red>" is text, not a Mudlet colour instruction).
+local function cells(s) return (s:gsub("[\128-\191]", "")):len() end
+local function fit(s, width)
+  if cells(s) <= width then return s end
+  local out = {}
+  for c in s:gmatch("[^\128-\191][\128-\191]*") do
+    if #out >= width-2 then break end
+    out[#out+1] = c
+  end
+  return table.concat(out) .. ".."
+end
+
+function Art:draw_caption()
+  local c, f = self.caption, self.fields
+  local cols = math.max(1, c:getColumnCount()-1)
+  if self.columns == cols then return end
+  self.columns = cols
+  c:clear()
+  local pos = 0
+  local function newline() c:echo("\n"); pos = 0 end
+  local function field(label, value, start)
+    local gap = math.max(0, (start or 0) - pos)
+    c:cecho(string.rep(" ",gap) .. "<white>" .. label .. ": ")
+    setFgColor(c.name, unpack(color_table.ansi_white))
+    c:echo(value)
+    pos = pos + gap + #label + 2 + cells(value)
+  end
+  local typewidth = 6 + cells(f.type)
+  local mid = math.floor(cols * 0.40)
+  local typecol = math.max(mid, 8 + cells(f.name))
+  if typecol + typewidth <= cols or self.caption_mode == "combat" then
+    typecol = math.min(typecol, math.max(mid, cols-typewidth))
+    field("Name", fit(f.name, typecol-7)); field("Type", fit(f.type, cols-typecol-6), typecol)
+  else
+    field("Name", fit(f.name, cols-6)); newline(); field("Type", fit(f.type, cols-6))
+  end
+  newline()
+  field("Weight", f.weight)
+  local valuecol = math.max(pos+2, mid)
+  local levelcol = math.max(valuecol+9+#f.value, math.floor(cols * 0.73))
+  if levelcol + 7 + #f.level > cols then
+    valuecol = pos+1
+    levelcol = valuecol + 8 + #f.value
+  end
+  if valuecol + 7 + #f.value > cols then newline(); valuecol = 0 end
+  field("Value", f.value, valuecol)
+  if levelcol + 7 + #f.level > cols then newline(); levelcol = 0 end
+  field("Level", f.level, levelcol)
+end
+
 function Art:raise()
   if not self.displayed then return end
+  if self.fields and self.caption_mode ~= DD_GUI.enemy_panel_mode then
+    self.caption_mode, self.columns = DD_GUI.enemy_panel_mode, nil
+    local combat = self.caption_mode == "combat"
+    self.caption:resize("92%", combat and "13%" or "25%")
+    self.shade:resize("92%", combat and "79%" or "91%")
+  end
   if not self.canvas.hidden then self.canvas:raiseAll() end
+  if self.fields and not self.caption.hidden then self:draw_caption(); self.caption:raise() end
   if not self.shade.hidden then self.shade:raise() end
 end
 
-function Art:show(path)
+function Art:show(path, fields)
   if not DD_GUI.EnemyBox then return end
   local w,h = getImageSize(path)
   if not (tonumber(w) and w > 0 and tonumber(h) and h > 0) then return end
   self:stop()
   self:layers()
   self.displayed = path
+  self.fields = fields
+  self.shade:resize("92%", fields and "91%" or "63%")
+  self:raise()
   local function after(t, fn)
     self.timer = tempTimer(t, function() self.timer = nil; fn() end)
   end
@@ -87,12 +165,14 @@ function Art:show(path)
     DD_GUI.ImageFit:set(self.picture, self.canvas, path, {
       x_ratio=0, y_ratio=0, width_ratio=1, height_ratio=1, align_x="center", align_y="center", stretch=false})
     self.canvas:show()
+    if fields then self.caption:show() end
     self:raise()
     fade(255, 0, function()
       self.shade:hide()
       after(4, function()
         fade(0, 255, function()
           self.canvas:hide()
+          self.caption:hide()
           fade(255, 0, function() self:stop() end)
         end)
       end)
@@ -113,7 +193,7 @@ function Art:resolve()
   if not asset then self:stop(); return end
   local path = DD_GUI.asset_path(asset.path)
   if path ~= "" and lfs.attributes(path, "size") == asset.size then
-    self:show(path)
+    self:show(path, r.fields)
   else
     self.wanted = asset.path
     DD_GUI.request_inspection_media(asset.path, asset.size)
@@ -150,10 +230,10 @@ function Art:inspect(data)
   if (owner ~= "room" and owner ~= "item") or not id:match("^%d+$")
       or type(detail) ~= "string" or not detail:match("^[a-z0-9_%-]*$") then return end
   self:stop()
-  self.request = {owner=owner, id=id, detail=detail, room=room_id()}
+  self.request = {owner=owner, id=id, detail=detail, room=room_id(), fields=caption_fields(data)}
   if not self.catalog then
     local asset = cached_entry(owner, id, detail)
-    if asset then self:show(DD_GUI.asset_path(asset.path)); return end
+    if asset then self:show(DD_GUI.asset_path(asset.path), self.request.fields); return end
   end
   self.expiry = tempTimer(15, function() self.expiry=nil; self:stop() end)
   self:resolve()

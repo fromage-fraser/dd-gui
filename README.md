@@ -410,7 +410,10 @@ Default sector-type based images use the same 56:30 ratio, are stored in `DD_GUI
 **Object inspection art:** `look lute`, `read lute`, `examine lute`, an
 immortal's `ostat lute`, or a successful vault `inspect lute` can show artwork
 in the room/enemy image area. It fades through black, stays for four seconds,
-then reveals the current room or enemy. The combat gauge remains live.
+then reveals the current room or enemy. Below the art, the room-style caption
+shows the inspected object's name and type, then its own weight, base value
+(not a shop quote), and level. Room extras and older servers without item stats
+keep their normal captions. The combat gauge remains live.
 There is no placeholder or request for an unknown filename.
 
 Place one PNG per object prototype in `custom/items/<vnum>_<label>.png`;
