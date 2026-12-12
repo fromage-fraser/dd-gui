@@ -35,10 +35,13 @@ end
 
 local function compact_inventory_name(value)
   local name = tostring(value or "")
-  name = string.gsub(name, "\27%[[0-9;]*m", "")
+  -- DD4's GMCP JSON writer replaces ESC with a space. Strip the remaining
+  -- SGR before balanced tags, or e.g. "[38;5;39m[Rare]" confuses the latter.
+  name = name:gsub("\27%[[%d;:]*m", "")
+  name = name:gsub(" ?%[%d[%d;:]*m", "")
   name = string.gsub(name, "%b()", "")
-  name = string.gsub(name, "^%s+", "")
   name = string.gsub(name, "%b[]", "")
+  name = string.gsub(name, "%s+", " ")
   name = string.gsub(name, "^%s+", "")
   name = string.gsub(name, "%s+$", "")
   return name
@@ -128,6 +131,6 @@ function update_inventory()
 
     InventoryConsole:cecho(
       "<white>" .. string.format("(%3d)", quantity) .. "<reset> ")
-    InventoryConsole:decho(desc_string .. "\n")
+    InventoryConsole:echo(desc_string .. "\n")
   end
 end
