@@ -2,6 +2,7 @@ DD_GUI = DD_GUI or {}
 DD_GUI.Files = DD_GUI.Files or { history = {}, saved = 0, failed = 0, total = 0 }
 local Files = DD_GUI.Files
 local HISTORY_LIMIT = 16
+local BAR_HEIGHT = 18
 
 local function bytes(n)
   if n < 1024 then return ("%d B"):format(n) end
@@ -18,10 +19,10 @@ local function escape(s)
   return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
 end
 
-local function new_bar(name, parent, y, width, color)
+local function new_bar(name, parent, y, width, color, back_css)
   local bar = Geyser.Gauge:new({name = "DD_GUI.Files." .. name, x = 0, y = y,
-    width = width, height = 18}, parent)
-  bar.back:setStyleSheet(DD_GUI.Theme:gauge_back_css())
+    width = width, height = BAR_HEIGHT}, parent)
+  bar.back:setStyleSheet(back_css or DD_GUI.Theme:gauge_back_css())
   bar.front:setStyleSheet(DD_GUI.Theme:gauge_front_css(color))
   bar.text:setFontSize(8)
   bar.text:setAlignment("left")
@@ -87,7 +88,9 @@ function Files:replay()
     index = index + 1
     local row = self.rows[index]
     if not row then
-      row = new_bar("Row" .. index, self.list, (index - 1) * 20, "-16px", "rgb(76,14,23)")
+      -- Adjacent one-pixel black edges form the divider even when a row is only partly filled.
+      row = new_bar("Row" .. index, self.list, (index - 1) * BAR_HEIGHT, "-16px", "rgb(76,14,23)",
+        "background-color: black; border: 1px solid black;")
       self.rows[index] = row
     end
     if row.hidden then row:show() end
