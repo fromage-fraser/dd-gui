@@ -87,7 +87,7 @@ function Files:replay()
     index = index + 1
     local row = self.rows[index]
     if not row then
-      row = new_bar("Row" .. index, self.list, (index - 1) * 20, "-16px", "rgb(36,89,92)")
+      row = new_bar("Row" .. index, self.list, (index - 1) * 20, "-16px", "rgb(76,14,23)")
       self.rows[index] = row
     end
     if row.hidden then row:show() end
