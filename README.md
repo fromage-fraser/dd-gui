@@ -392,6 +392,11 @@ precedence while shapeshifted.
 
 Compass images you can figure out yourself if you want to change them.  The relevant Lua file is `dd-gui\src\scripts\compass.resize.lua`.
 
+Media downloads preserve the server filename in the URL (for example, a literal
+`?` travels as `%3F`). On Windows, names that cannot be saved as written go
+under `DD_GUI_Content/.dd-escaped/`, where `?` becomes `~3F`. The room panel
+uses the same path. Ordinary filenames and existing custom images stay in place.
+
 Custom room images use the 56:30 display ratio; 560x300 pngs are recommended and have the naming structure (all lowercase):
 `vnum_name_of_room.png`, e.g. `3054_by_the_temple_altar.png`.
 

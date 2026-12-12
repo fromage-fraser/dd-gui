@@ -10,18 +10,24 @@ function killTimer(id) timers[id] = nil end
 local function fire(id) local fn = assert(timers[id]); killTimer(id); fn() end
 function registerAnonymousEventHandler(key, fn) handlers[key] = fn; return key end
 function getMudletHomeDir() return "/profile" end
-package.loaded.lfs = { mkdir = noop, attributes = function() return 32 end }
-ms_path = "/profile/content"
+local disk = {}
+package.loaded.lfs = { mkdir = noop, attributes = function(path, key)
+  if key == "mode" then return disk[path] and "file" end
+  if key == "size" then return disk[path] or 32 end
+end }
 cecho, raiseWindow = noop, noop
 local rows = {"32|cached.png"}
 function file_exists() return true end
 function lines_from() return rows end
-function split_str(line) return { line:match("^(%d+)|(.+)$") } end
-function downloadFile(_, url)
+local requested
+function downloadFile(path, url)
+  requested = {path = path, url = url}
   if url:find("rejected", 1, true) then return nil, "invalid URL" end
   return true, url
 end
 
+dofile("src/scripts/DD/folder.lua")
+dofile("src/scripts/DD/AssetPaths.lua")
 dofile("src/scripts/DD/MediaFiles.lua")
 dofile("src/scripts/DD/DD_GUI.AffectsBox.lua")
 dofile("src/scripts/DD/GetCustomContent.lua")
@@ -95,4 +101,35 @@ assert(f.active.name == "next.ogg")
 onDownloadDone(nil, f.active.path, 512)
 fire(DD_GUI.content_download_timer)
 assert(not DD_GUI.content_download_active and f.saved == 1)
+
+local cached, escaped = DD_GUI.media_cache_relative, DD_GUI.media_url_path
+local rooms = {"39002_a__gforest_w?_x.png", "39003_what_s_this?.png", "39039_a...hallway??.png"}
+for _, room in ipairs(rooms) do
+  local rel = "custom_rooms/" .. room
+  assert(cached(rel, false) == rel and not cached(rel, true):find("?", 1, true))
+  assert(cached(rel, true) ~= cached(rel:gsub("%?", "_"), true))
+  assert(escaped(rel):find("%%3F") and not escaped(rel):find("?", 1, true))
+  rows = {"2048|" .. rel}
+  manifest()
+  assert(requested.url == CONTENT_BASE .. escaped(rel))
+  assert(requested.path == ms_path .. "/" .. cached(rel))
+  disk[requested.path] = 2048
+  onDownloadDone(nil, requested.path, 2048)
+  fire(DD_GUI.content_download_timer)
+  assert(DD_GUI.asset_path(rel) == requested.path)
+  manifest()
+  assert(not f.active and not DD_GUI.content_download_active)
+end
+assert(escaped("a %3F/#|.png") == "a%20%253F/%23%7C.png")
+assert(cached("a/~3F?.png", true) ~= cached("a/?~3F.png", true))
+assert(cached("aux/CON.txt", true) == ".dd-escaped/~61ux/~43ON.txt")
+assert(cached("img/end. ", true) == ".dd-escaped/img/end~2E~20")
+assert(not cached("../escape.png", true) and not cached("/abs.png", false))
+assert(not cached(".DD-ESCAPED/image.png", true))
+local raw = "custom_rooms/legacy?|.png"
+DD_GUI.content_download_active = true
+downloadQueue[1] = {saveto = ms_path .. "/" .. raw, url = CONTENT_BASE .. raw}
+start_next_download()
+assert(requested.url == CONTENT_BASE .. "custom_rooms/legacy%3F%7C.png")
+assert(requested.path == ms_path .. "/" .. cached(raw))
 print("Media Files checks passed")

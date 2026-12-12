@@ -114,8 +114,11 @@ local function relative_content_path(path)
   return normalise_download_path(path):sub(#normalise_download_path(ms_path) + 2)
 end
 
-local function unwritable_filename(path)
-  return package.config:sub(1, 1) == "\\" and relative_content_path(path):find('[<>:"|?*]')
+local function media_item(relative, size)
+  local cached = DD_GUI.media_cache_relative(relative)
+  if not cached then return nil end
+  return {relative = relative, saveto = ms_path .. "/" .. cached,
+    url = CONTENT_BASE .. DD_GUI.media_url_path(relative), size = size}
 end
 
 local environment_assets = {
@@ -265,13 +268,7 @@ function DD_GUI.prioritize_content_queue(force)
   DD_GUI.content_download_priority_key = signature
 
   for sequence, item in ipairs(downloadQueue) do
-    local path = normalise_download_path(item.saveto or "")
-    local relative = path
-    local root = normalise_download_path(ms_path) .. "/"
-    if relative:sub(1, #root) == root then
-      relative = relative:sub(#root + 1)
-    end
-    relative = relative:lower()
+    local relative = (item.relative or relative_content_path(item.saveto)):lower()
 
     local priority = exact[relative] or 100
     for _, candidate in ipairs(prefixes) do
@@ -394,21 +391,18 @@ local function process_file_list_chunk(scan)
   local last = math.min(#scan.lines, first + CONTENT_MANIFEST_CHUNK_SIZE - 1)
   for index = first, last do
     local v = scan.lines[index]
-    local result  = split_str(v, '|')
-    local sizeStr = (result[1] or ""):gsub("%s+$", "")
-    local relPath = (result[2] or ""):gsub("\r", ""):gsub("^%s+", ""):gsub("%s+$", "")
+    local sizeStr, relPath = v:match("^(%d+)|([^\r\n]+)\r?$")
 
     -- Ignore blank lines, directory entries, and malformed rows. The
     -- persistent profile cache is checked before the package fallback so
     -- existing content avoids an unnecessary download.
-    if relPath ~= "" and looks_like_file(relPath) then
-      local saveto = ms_path .. "/" .. relPath
-      local existing_path = DD_GUI.asset_path and
-        DD_GUI.asset_path(relPath) or saveto
-      local existing = lfs.attributes(existing_path, "size")
-
-      if existing == nil or tonumber(sizeStr) ~= tonumber(existing) then
-        table.insert(downloadQueue, { url = CONTENT_BASE .. relPath, saveto = saveto, size = tonumber(sizeStr) })
+    if relPath and not relPath:find("\\", 1, true) and looks_like_file(relPath) then
+      local existing_path = DD_GUI.asset_path(relPath)
+      if existing_path ~= "" then
+        local size = tonumber(sizeStr)
+        if size ~= lfs.attributes(existing_path, "size") then
+          table.insert(downloadQueue, media_item(relPath, size))
+        end
       end
     end
   end
@@ -459,14 +453,15 @@ function start_next_download()
   end
   local nextDownload = table.remove(downloadQueue, 1)
   DD_GUI.content_download_queue = downloadQueue
+  -- Entries already queued by an older release still contain raw URLs/paths.
+  if not nextDownload.relative then
+    nextDownload = media_item(relative_content_path(nextDownload.saveto), nextDownload.size)
+    if not nextDownload then schedule_next_download(); return end
+  end
   set_active_download(nextDownload.saveto)
   ensure_dir_for(nextDownload.saveto)
   DD_GUI.Files:start(nextDownload, #downloadQueue)
-  if unwritable_filename(nextDownload.saveto) then
-    onDownloadError(nil, "Filename cannot be saved on Windows", nextDownload.saveto)
-  else
-    request_download(nextDownload.saveto, nextDownload.url)
-  end
+  request_download(nextDownload.saveto, nextDownload.url)
 end
 
 -- Replace the previous callbacks when local source files are reloaded. Without
@@ -493,11 +488,14 @@ DD_GUI.download_event_handlers = {
 -- event. Adopt any real in-flight request without issuing a second download.
 if active_download_path and not isDownloadingFileList and not DD_GUI.Files.active then
   local path = active_download_path
-  DD_GUI.Files:start({saveto = path, url = CONTENT_BASE .. relative_content_path(path)}, #downloadQueue)
-  local adopted = DD_GUI.Files.active
-  if unwritable_filename(path) then
-    onDownloadError(nil, "Filename cannot be saved on Windows", path)
+  local item = media_item(relative_content_path(path))
+  if not item or not is_same_download(item.saveto, path) then
+    if item then table.insert(downloadQueue, 1, item) end
+    set_active_download(nil)
+    schedule_next_download()
   else
+    DD_GUI.Files:start(item, #downloadQueue)
+    local adopted = DD_GUI.Files.active
     local previous = -1
     local function check_adopted()
       if DD_GUI.Files.active ~= adopted or DD_GUI.content_download_path ~= path then return end
