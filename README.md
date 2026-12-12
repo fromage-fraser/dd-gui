@@ -293,7 +293,7 @@ These aliases are available from the Mudlet command line:
 | `layoutgui on` / `layoutgui off` | Explicitly enable or disable layout editing. |
 | `ddguiversion` | Display the installed DD_GUI package version, including on Mudlet builds without `getPackageInfo()`. |
 | `resetgui` | Restore all GUI regions to their default positions and sizes. |
-| `gcc` | Refresh and download the latest custom content. |
+| `gcc` | Check all published media, including object images. Open Files for new downloads, or report that the cache is up to date. |
 | `ddmap on` / `ddmap off` | Enable or disable the Dragons Domain custom mapper. |
 | `ddmap audit` | Report map areas, rooms, overlaps, unnamed rooms, and dangling exits without changing map data. |
 | `ddmap fit` | Fit and centre the current mapped area. |
@@ -419,7 +419,10 @@ There is no placeholder or request for an unknown filename.
 Place one PNG per object prototype in `custom/items/<vnum>_<label>.png`;
 for example, `items/916_a_lute.png`. The ID selects the image, so renamed
 instances and command aliases use the same art. Files sync into the profile's
-`DD_GUI_Content/items/` cache. Inspecting a known uncached image promotes
+`DD_GUI_Content/items/` cache automatically on login or reconnect. Both
+`gcc` and `lua bootstrap()` check again without examining an object. Manual
+checks select Files when there are downloads; background checks leave your
+current tab selected. Inspecting a known uncached image promotes
 it ahead of background files without interrupting the file already in flight.
 
 For extra descriptions use `items/extras/room/<room-vnum>_<key>.png` or

@@ -349,6 +349,7 @@ function onDownloadError(_, reason, badFile)
   cecho(string.format("\n<white>Download failed for %s: %s\n", badFile or "<unknown>", reason or ""))
   if isDownloadingFileList and is_same_download(badFile, FILELIST_LOCAL) then
     set_list_download_active(false)
+    DD_GUI.content_sync_interactive = nil
     clear_content_download_queue()
     set_active_download(nil)
     DD_GUI.content_download_active = false
@@ -370,13 +371,33 @@ local function request_download(path, url)
 end
 
 -- Kick-off
-function get_custom_content()
-  if DD_GUI.content_download_active or isDownloadingFileList or
-     active_download_path or #downloadQueue > 0 then
+local function select_files()
+  local tabs = DD_GUI.Affects
+  if tabs and tabs.consoles and tabs.consoles.files then
+    DD_GUI.Files:reveal()
+    tabs:switch_tab("files")
+  end
+end
+
+function get_custom_content(interactive)
+  if interactive then DD_GUI.content_sync_interactive = true end
+  if isDownloadingFileList or DD_GUI.content_manifest_scan then
+    if interactive then cecho("\n<white>Already checking the custom media list.\n") end
+    return
+  end
+  if active_download_path or #downloadQueue > 0 or DD_GUI.content_download_timer then
+    -- Do not interrupt a transfer or discard queued files. Coalesce refreshes
+    -- into one fresh manifest after this snapshot has finished downloading.
+    DD_GUI.content_sync_again = true
+    if interactive then
+      select_files()
+      cecho("\n<white>Media downloads in progress. Will check for new files again afterward.\n")
+    end
+    if not active_download_path then schedule_next_download(0) end
     return
   end
 
-  cecho("\n\n<white>Downloading any new custom media...\n")
+  cecho("\n<white>Checking for new custom media...\n")
   DD_GUI.content_download_active = true
   set_list_download_active(true)
   set_active_download(FILELIST_LOCAL)
@@ -403,10 +424,13 @@ local function process_file_list_chunk(scan)
       local existing_path = DD_GUI.asset_path(relPath)
       if existing_path ~= "" then
         local size = tonumber(sizeStr)
-        if DD_GUI.Inspection and relPath:sub(1, 6) == "items/" then
-          DD_GUI.Inspection:index(scan.art, relPath, size)
+        local missing = size ~= lfs.attributes(existing_path, "size")
+        if relPath:match("^items/.+%.png$") then
+          scan.items = scan.items + 1
+          if missing then scan.missing_items = scan.missing_items + 1 end
+          if DD_GUI.Inspection then DD_GUI.Inspection:index(scan.art, relPath, size) end
         end
-        if size ~= lfs.attributes(existing_path, "size") then
+        if missing then
           table.insert(downloadQueue, media_item(relPath, size))
         end
       end
@@ -423,6 +447,15 @@ local function process_file_list_chunk(scan)
 
   DD_GUI.content_manifest_scan = nil
   if DD_GUI.Inspection then DD_GUI.Inspection.catalog = scan.art end
+  if DD_GUI.content_sync_interactive then
+    if #downloadQueue > 0 then
+      cecho(("\n<white>Media files queued: %d (object images: %d).\n"):format(#downloadQueue, scan.missing_items))
+      select_files()
+    else
+      cecho(("\n<white>Custom media is up to date. All %d published object images are cached.\n"):format(scan.items))
+    end
+    DD_GUI.content_sync_interactive = nil
+  end
   DD_GUI.prioritize_content_queue(true)
   if DD_GUI.Inspection then DD_GUI.Inspection:resolve() end
   schedule_next_download(0)
@@ -432,6 +465,7 @@ function process_file_list()
   if not file_exists(FILELIST_LOCAL) then
     cecho("\n<white>Custom media unable to be checked.\n")
     DD_GUI.content_download_active = false
+    DD_GUI.content_sync_interactive = nil
     return
   end
 
@@ -440,6 +474,7 @@ function process_file_list()
     lines = lines_from(FILELIST_LOCAL),
     index = 1,
     art = {},
+    items = 0, missing_items = 0,
   }
   DD_GUI.content_manifest_scan = scan
 
@@ -478,7 +513,10 @@ function start_next_download()
     set_active_download(nil)
     DD_GUI.content_download_active = false
     -- An upgrade can inherit a batch whose manifest predates item indexing.
-    if DD_GUI.Inspection and not DD_GUI.Inspection.catalog and not DD_GUI.content_index_retry then
+    if DD_GUI.content_sync_again then
+      DD_GUI.content_sync_again = nil
+      get_custom_content()
+    elseif DD_GUI.Inspection and not DD_GUI.Inspection.catalog and not DD_GUI.content_index_retry then
       DD_GUI.content_index_retry = true
       get_custom_content()
     end

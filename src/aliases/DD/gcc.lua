@@ -1,1 +1,1 @@
-get_custom_content()
+get_custom_content(true)

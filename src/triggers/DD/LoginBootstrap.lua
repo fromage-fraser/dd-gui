@@ -19,7 +19,7 @@ local function dd_gui_bootstrap_when_ready()
                 return
         end
 
-        bootstrap()
+        bootstrap("login")
         echo("\nBootstrapping GUI...")
 end
 

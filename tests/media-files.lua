@@ -20,8 +20,10 @@ local rows = {"32|cached.png"}
 function file_exists() return true end
 function lines_from() return rows end
 local requested
+local manifest_requests = 0
 function downloadFile(path, url)
   requested = {path = path, url = url}
+  if url == FILELIST_URL then manifest_requests = manifest_requests + 1 end
   if url:find("rejected", 1, true) then return nil, "invalid URL" end
   return true, url
 end
@@ -210,4 +212,59 @@ assert(not art.wanted and not art.request)
 disk[lute] = nil
 art:inspect({owner="item", vnum=916, detail=""})
 assert(downloadQueue[1].relative == "items/916_a_lute.png" and f.total == 5)
+
+-- A manual refresh during a batch must not interrupt it or lose new uploads.
+-- Nothing below inspects an item to trigger its download.
+local before = manifest_requests
+local message
+cecho = function(s) message = s end
+art:stop()
+tabs:switch_tab("quest")
+dofile("src/aliases/DD/gcc.lua")
+dofile("src/aliases/DD/gcc.lua")
+assert(tabs.current_tab == "files" and DD_GUI.content_sync_again and manifest_requests == before)
+local function save_active()
+  local e = assert(f.active)
+  disk[e.path] = e.size
+  onDownloadDone(nil, e.path, e.size)
+  fire(DD_GUI.content_download_timer)
+end
+if not f.active then fire(DD_GUI.content_download_timer) end
+while f.active do save_active() end
+assert(manifest_requests == before+1 and requested.url == FILELIST_URL)
+rows = {"287928|items/916_a_lute.png", "209|items/927_a_cell_key.png"}
+onDownloadDone(nil, FILELIST_LOCAL)
+fire(DD_GUI.content_download_timer)
+assert(f.total == 1 and f.active.name == "927_a_cell_key.png")
+assert(message:find("object images: 1", 1, true))
+save_active()
+assert(not DD_GUI.content_download_active and manifest_requests == before+1)
+
+-- Bootstrap on an existing GUI also syncs. Focus recovery only redraws;
+-- login refreshes in the background; explicit sync selects Files if needed.
+dofile("src/scripts/DD/UpdateFunctions/bootstrap.lua")
+DD_GUI.bootstrap_ready, DD_GUI.bootstrap_version = true, DD_GUI.package_version
+DD_GUI.remove_conflicting_generic_mapper = noop
+tabs:switch_tab("quest")
+bootstrap("focus")
+assert(manifest_requests == before+1)
+bootstrap("login")
+assert(manifest_requests == before+2)
+rows[3] = "400|items/928_ring.png"
+onDownloadDone(nil, FILELIST_LOCAL)
+fire(DD_GUI.content_download_timer)
+assert(tabs.current_tab == "quest" and f.active.name == "928_ring.png")
+save_active()
+bootstrap()
+rows[4] = "800|items/929_bracelet.png"
+onDownloadDone(nil, FILELIST_LOCAL)
+fire(DD_GUI.content_download_timer)
+assert(tabs.current_tab == "files" and f.active.name == "929_bracelet.png")
+save_active()
+tabs:switch_tab("quest")
+dofile("src/aliases/DD/gcc.lua")
+onDownloadDone(nil, FILELIST_LOCAL)
+fire(DD_GUI.content_download_timer)
+assert(message:find("All 4 published object images are cached", 1, true))
+assert(tabs.current_tab == "quest" and not f.active)
 print("Media Files checks passed")
