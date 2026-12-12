@@ -110,6 +110,14 @@ local function is_same_download(path_a, path_b)
   return normalise_download_path(path_a) == normalise_download_path(path_b)
 end
 
+local function relative_content_path(path)
+  return normalise_download_path(path):sub(#normalise_download_path(ms_path) + 2)
+end
+
+local function unwritable_filename(path)
+  return package.config:sub(1, 1) == "\\" and relative_content_path(path):find('[<>:"|?*]')
+end
+
 local environment_assets = {
   [0] = "0_sect_inside.png",
   [1] = "1_sect_city.png",
@@ -454,7 +462,11 @@ function start_next_download()
   set_active_download(nextDownload.saveto)
   ensure_dir_for(nextDownload.saveto)
   DD_GUI.Files:start(nextDownload, #downloadQueue)
-  request_download(nextDownload.saveto, nextDownload.url)
+  if unwritable_filename(nextDownload.saveto) then
+    onDownloadError(nil, "Filename cannot be saved on Windows", nextDownload.saveto)
+  else
+    request_download(nextDownload.saveto, nextDownload.url)
+  end
 end
 
 -- Replace the previous callbacks when local source files are reloaded. Without
@@ -476,3 +488,26 @@ DD_GUI.download_event_handlers = {
   play = registerAnonymousEventHandler("gmcp.Client.Media.Play", function(event) DD_GUI.Files:native_request(event) end),
   load = registerAnonymousEventHandler("gmcp.Client.Media.Load", function(event) DD_GUI.Files:native_request(event) end),
 }
+
+-- A pre-Files package can leave a path marked active after losing its error
+-- event. Adopt any real in-flight request without issuing a second download.
+if active_download_path and not isDownloadingFileList and not DD_GUI.Files.active then
+  local path = active_download_path
+  DD_GUI.Files:start({saveto = path, url = CONTENT_BASE .. relative_content_path(path)}, #downloadQueue)
+  local adopted = DD_GUI.Files.active
+  if unwritable_filename(path) then
+    onDownloadError(nil, "Filename cannot be saved on Windows", path)
+  else
+    local previous = -1
+    local function check_adopted()
+      if DD_GUI.Files.active ~= adopted or DD_GUI.content_download_path ~= path then return end
+      if adopted.received == previous then
+        onDownloadError(nil, "Previous download stopped reporting progress", path)
+      else
+        previous = adopted.received
+        tempTimer(30, check_adopted)
+      end
+    end
+    check_adopted()
+  end
+end
