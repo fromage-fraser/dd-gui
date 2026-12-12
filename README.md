@@ -187,9 +187,13 @@ data. The main panels are:
   points, and level-gate requirements. The Inventory / Equipped and Affects /
   Quest Status panels share the remaining right-column height equally by
   default. When DD_GUI downloads new or changed media, a temporary `Files`
-  tab appears without switching your view. Open it for the current file's
-  byte progress, batch counts, filenames, source URLs, local paths, and any
-  errors. Cache-only checks do not open the tab. Mudlet's native sound player
+  tab appears without switching your view. The top bar shows overall bytes
+  received versus expected and files finished versus planned. If a size is
+  unknown, its percentage uses the file count instead. Each transfer occupies
+  one row with its own progress bar, filename and status, active file first.
+  Hover over a row for its exact byte counts, source URL, local path and any
+  error; hover over the top bar for saved, failed and remaining counts.
+  Cache-only checks do not open the tab. Mudlet's native sound player
   reports completed or failed cache writes but not intermediate progress.
   The tab remains available for 12 seconds after activity ends, or until you
   leave it if you're still reading. Reopening it shows up to 16 recent files.

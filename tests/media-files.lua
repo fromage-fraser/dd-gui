@@ -40,9 +40,17 @@ end
 tabs.tab_buttons = { affects = widget(), quest = widget(), files = widget() }
 tabs.consoles = { affects = widget(), quest = widget(), files = widget() }
 tabs.tab_labels = {}
-local log, label = "", ""
-f.log = {echo = function(_, s) log = log .. s end, clear = function() log = "" end}
-f.gauge = {setValue = function(_, _, _, s) label = s end}
+local function bar()
+  local w = widget()
+  w.text = {setFontSize = noop, setAlignment = noop}
+  w.back, w.front = widget(), widget()
+  function w:setValue(n, _, label) self.percent, self.label = n, label end
+  function w:setToolTip(tip) self.tip = tip end
+  return w
+end
+Geyser = {Gauge = {new = bar}}
+DD_GUI.Theme = {gauge_front_css = noop, gauge_back_css = noop, tab_css = noop}
+f.rows, f.gauge = {}, bar()
 tabs:switch_tab("quest")
 local function manifest()
   get_custom_content()
@@ -54,14 +62,15 @@ assert(tabs.tab_buttons.files.hidden and not f.available and not DD_GUI.content_
 rows = {"2048|first.png", "1024|sound.ogg", "128|rejected.png"}
 gmcp = {Char = {Base = {name = "test"}}}
 manifest()
-assert(f.active.name == "first.png" and tabs.current_tab == "quest" and log == "")
+assert(f.active.name == "first.png" and tabs.current_tab == "quest" and #f.rows == 0)
 assert(not tabs.tab_buttons.files.hidden and tabs.tab_buttons.quest.width ~= "50%")
 handlers.sysDownloadFileProgress(nil, "unrelated", 45, 100)
 assert(f.active.received == 0)
 handlers.sysDownloadFileProgress(nil, f.active.url, 1024, nil)
 tabs:switch_tab("files")
-assert(label:find("50%%") and label:find("1/3") and log:find("Remote: https://"))
-assert(log:find("first.png", 1, true) and log:find("Local: ", 1, true))
+assert(f.gauge.percent == 32 and f.gauge.label:find("0/3 files") and f.gauge.tip:find("3 remaining"))
+assert(#f.rows == 1 and f.rows[1].percent == 50 and f.rows[1].label:find("first.png", 1, true))
+assert(f.rows[1].tip:find("Remote: https://") and f.rows[1].tip:find("Local: "))
 onDownloadError("sysDownloadError", "unrelated", "/some/other/path")
 assert(f.active.name == "first.png")
 onDownloadDone(nil, f.active.path, 2048)
@@ -70,7 +79,9 @@ onDownloadError("sysDownloadError", "HTTP 404", f.active.path)
 fire(DD_GUI.content_download_timer)
 fire(DD_GUI.content_download_timer)
 assert(not DD_GUI.content_download_active and f.failed == 2 and f.saved == 1)
-assert(log:find("HTTP 404") and log:find("invalid URL") and label:find("1/3 saved"))
+assert(#f.rows == 3 and f.rows[2].tip:find("HTTP 404") and f.rows[1].tip:find("invalid URL"))
+assert(f.rows[3].percent == 100 and f.gauge.percent == 64 and f.gauge.label:find("2 failed"))
+assert(f.gauge.tip:find("0 remaining") and f.gauge.tip:find("2048 B / 3200 B"))
 fire(f.expiry)
 assert(tabs.current_tab == "files" and not tabs.tab_buttons.files.hidden)
 tabs:switch_tab("quest")
@@ -81,7 +92,8 @@ assert(not f.available)
 onDownloadDone(nil, "/profile/media/bell.ogg", 256)
 assert(f.available and tabs.current_tab == "quest")
 tabs:switch_tab("files")
-assert(log:find("https://example.test/audio/bell.ogg", 1, true))
+assert(f.rows[1].tip:find("https://example.test/audio/bell.ogg", 1, true))
+assert(f.rows[2].hidden and f.rows[3].hidden and f.gauge.percent == 100)
 tabs:switch_tab("affects")
 fire(f.expiry)
 assert(tabs.tab_buttons.files.hidden and tabs.current_tab == "affects")
@@ -132,4 +144,16 @@ downloadQueue[1] = {saveto = ms_path .. "/" .. raw, url = CONTENT_BASE .. raw}
 start_next_download()
 assert(requested.url == CONTENT_BASE .. "custom_rooms/legacy%3F%7C.png")
 assert(requested.path == ms_path .. "/" .. cached(raw))
+tabs:switch_tab("files")
+assert(f.gauge.tip:find("unknown total"))
+handlers.sysDownloadFileProgress(nil, requested.url, 80, 160)
+handlers.sysDownloadFileProgress(nil, requested.url, 100, 200)
+fire(f.repaint)
+assert(f.gauge.percent == 50 and f.rows[1].percent == 50 and f.expected_bytes == 200)
+for i = 1, 20 do onDownloadDone(nil, "/profile/media/native&" .. i .. ".ogg", 10) end
+assert(#f.history == 16 and #f.rows == 16 and f.history[1] == f.active)
+assert(f.rows[1].percent == 50 and f.rows[2].tip:find("native&amp;20.ogg", 1, true))
+assert(f.total == 21 and f.gauge.percent == 75 and f.gauge.tip:find("1 remaining"))
+onDownloadDone(nil, requested.path, 200)
+assert(f.gauge.percent == 100 and f.gauge.tip:find("400 B / 400 B"))
 print("Media Files checks passed")

@@ -268,6 +268,11 @@ function Theme:profile_style_sheet()
                 DD_GUI.asset_path and DD_GUI.asset_path("frame/menu-arrow.svg"))
 
         local console_stylesheet = string.format([[
+                QScrollArea#DDGuiFilesList, QScrollArea#DDGuiFilesList QWidget#qt_scrollarea_viewport,
+                QScrollArea#DDGuiFilesList TScrollBoxWidget {
+                        background-color: black;
+                        border: none;
+                }
                 TConsole QScrollBar:vertical {
                         background-color: %s;
                         width: 10px;
