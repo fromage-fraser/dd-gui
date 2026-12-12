@@ -231,5 +231,6 @@ function update_travel()
             ..string.format("<white>Room flags: <ansi_white>%s",
             room_flags_text)
             )
+            if DD_GUI.Inspection then DD_GUI.Inspection:raise() end
     end
 end

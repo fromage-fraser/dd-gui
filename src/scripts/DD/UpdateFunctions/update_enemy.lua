@@ -142,6 +142,7 @@ function update_enemy()
                                 EnemyHitpointsLabel:raise()
                         end
                 end
+                if DD_GUI.Inspection then DD_GUI.Inspection:raise() end
         elseif DD_GUI.maybe_start_enemy_defeat_transition and
                DD_GUI.maybe_start_enemy_defeat_transition() then
                 return

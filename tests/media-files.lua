@@ -160,13 +160,15 @@ assert(f.gauge.percent == 100 and f.gauge.tip:find("400 B / 400 B"))
 fire(DD_GUI.content_download_timer)
 
 local art = DD_GUI.Inspection
-local displayed
-art.show = function(self, path) self:stop(); displayed = path end
+local displayed, fields
+art.show = function(self, path, metadata) self:stop(); displayed, fields = path, metadata end
 rows = {"70|mobs/1_test.png", "287928|items/916_a_lute.png",
   "500|items/extras/item/916_runes.png", "123|items/extras/room/22_runes.png"}
 gmcp.Room = {Info={vnum=22}}
 manifest()
-art:inspect({owner="item", vnum=916, detail=""})
+local item = {owner="item", vnum=916, detail="", name="{Ga <red> lute{x", type="instrument", weight=3, value=0, level=12}
+art:inspect(item)
+item.value = 900
 assert(art.wanted == "items/916_a_lute.png" and downloadQueue[1].relative == art.wanted)
 onDownloadDone(nil, f.active.path, 70)
 fire(DD_GUI.content_download_timer)
@@ -174,11 +176,25 @@ local lute = f.active.path
 disk[lute] = 287928
 onDownloadDone(nil, lute, 287928)
 assert(displayed == lute)
+assert(fields.name == "a <red> lute" and fields.type == "Instrument" and fields.value == "0")
+local columns, printed = 46, ""
+art.fields = fields
+color_table, setFgColor = {ansi_white={192,192,192}}, noop
+art.caption = {getColumnCount=function() return columns end, clear=function() printed="" end,
+  cecho=function(_, s) printed=printed..s:gsub("<white>", "") end,
+  echo=function(_, s) printed=printed..s end, hide=noop}
+art:draw_caption()
+assert(printed:match("^Name: a <red> lute +Type: Instrument\nWeight: 3 +Value: 0 +Level: 12$"))
+columns = 31
+art:draw_caption()
+assert(printed:match("^Name: a <red> lute\nType: Instrument\n"))
+for line in printed:gmatch("[^\n]+") do assert(#line <= columns-1, line) end
+art.caption=nil
 displayed=nil
 art:inspect({owner="room", vnum=22, detail="missing"})
 assert(not displayed and not art.wanted)
 art:inspect({owner="item", vnum=916, detail="missing"})
-assert(displayed == lute)
+assert(displayed == lute and not fields)
 art:inspect({owner="item", vnum=916, detail="runes"})
 assert(art.wanted == "items/extras/item/916_runes.png")
 art:inspect({owner="room", vnum=22, detail="runes"})
