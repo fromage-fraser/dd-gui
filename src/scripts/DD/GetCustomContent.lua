@@ -10,6 +10,7 @@ local lfs = require "lfs"
 
 downloadQueue = DD_GUI.content_download_queue or downloadQueue or {}
 DD_GUI.content_download_queue = downloadQueue
+DD_GUI.Files:resume_counts(downloadQueue)
 isDownloadingFileList = DD_GUI.content_download_list_active == true
 local active_download_path = DD_GUI.content_download_path
 
@@ -460,7 +461,7 @@ function start_next_download()
   end
   set_active_download(nextDownload.saveto)
   ensure_dir_for(nextDownload.saveto)
-  DD_GUI.Files:start(nextDownload, #downloadQueue)
+  DD_GUI.Files:start(nextDownload, downloadQueue)
   request_download(nextDownload.saveto, nextDownload.url)
 end
 
@@ -494,7 +495,7 @@ if active_download_path and not isDownloadingFileList and not DD_GUI.Files.activ
     set_active_download(nil)
     schedule_next_download()
   else
-    DD_GUI.Files:start(item, #downloadQueue)
+    DD_GUI.Files:start(item, downloadQueue)
     local adopted = DD_GUI.Files.active
     local previous = -1
     local function check_adopted()
