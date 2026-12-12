@@ -176,7 +176,7 @@ local lute = f.active.path
 disk[lute] = 287928
 onDownloadDone(nil, lute, 287928)
 assert(displayed == lute)
-assert(fields.name == "a <red> lute" and fields.type == "Instrument" and fields.value == "0")
+assert(fields.name == "A <red> lute" and fields.type == "Instrument" and fields.value == "0")
 local columns, printed = 46, ""
 art.fields = fields
 color_table, setFgColor = {ansi_white={192,192,192}}, noop
@@ -184,12 +184,15 @@ art.caption = {getColumnCount=function() return columns end, clear=function() pr
   cecho=function(_, s) printed=printed..s:gsub("<white>", "") end,
   echo=function(_, s) printed=printed..s end, hide=noop}
 art:draw_caption()
-assert(printed:match("^Name: a <red> lute +Type: Instrument\nWeight: 3 +Value: 0 +Level: 12$"))
+assert(printed:match("^Name: A <red> lute +Type: Instrument\nWeight: 3 +Value: 0 +Level: 12$"))
 columns = 31
 art:draw_caption()
-assert(printed:match("^Name: a <red> lute\nType: Instrument\n"))
+assert(printed:match("^Name: A <red> lute\nType: Instrument\n"))
 for line in printed:gmatch("[^\n]+") do assert(#line <= columns-1, line) end
 art.caption=nil
+item.name, item.type = "'oTA's Lute'", "magic Instrument"
+art:inspect(item)
+assert(fields.name == "'OTA's Lute'" and fields.type == "Magic Instrument")
 displayed=nil
 art:inspect({owner="room", vnum=22, detail="missing"})
 assert(not displayed and not art.wanted)

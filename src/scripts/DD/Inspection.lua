@@ -65,7 +65,13 @@ local function caption_fields(data)
   local function plain(s)
     return (s:gsub("\27%[[%d;]*m", ""):gsub("{[xXrRgGyYbBmMcCwWD]", ""):gsub("%s+", " "):match("^%s*(.-)%s*$"))
   end
-  return {name=plain(data.name), type=plain(data.type):gsub("^%l", string.upper),
+  local function display_title(s)
+    local text = utf8 and utf8.gsub and utf8.upper and utf8 or string
+    return (text.gsub(plain(s), "^([%p%s]*)(%a)", function(prefix, first)
+      return prefix .. text.upper(first)
+    end))
+  end
+  return {name=display_title(data.name), type=display_title(data.type),
     weight=tostring(data.weight), value=tostring(data.value), level=tostring(data.level)}
 end
 
