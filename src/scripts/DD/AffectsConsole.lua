@@ -40,5 +40,6 @@ function build_affects_console()
 
     DD_GUI.Affects.consoles.affects = AffectsConsole
     DD_GUI.Affects.consoles.quest = QuestStatusConsole
+    DD_GUI.Affects.consoles.files = DD_GUI.Files:build(DD_GUI.Affects.content_stack)
     DD_GUI.Affects:switch_tab(DD_GUI.Affects.current_tab or "affects")
 end

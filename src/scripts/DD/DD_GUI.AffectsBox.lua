@@ -4,6 +4,7 @@ DD_GUI.Affects = DD_GUI.Affects or {}
 DD_GUI.Affects.tab_definitions = {
         { key = "affects", label = "Affects" },
         { key = "quest",   label = "Quest Status" },
+        { key = "files",   label = "Files" },
 }
 
 function DD_GUI.Affects:tab_css(key)
@@ -33,6 +34,22 @@ end
 function DD_GUI.Affects:style_tabs()
         for _, definition in ipairs(self.tab_definitions) do
                 self:style_tab(definition.key)
+        end
+end
+
+function DD_GUI.Affects:layout_tabs()
+        if not (self.tab_buttons and self.tab_buttons.files) then return end
+        local show_files = DD_GUI.Files.available or self.current_tab == "files"
+        local width = 100 / (show_files and 3 or 2)
+        for index, definition in ipairs(self.tab_definitions) do
+                local tab = self.tab_buttons[definition.key]
+                if definition.key == "files" and not show_files then
+                        tab:hide()
+                else
+                        tab:move(tostring((index - 1) * width) .. "%", 0)
+                        tab:resize(tostring(width) .. "%", "100%")
+                        tab:show()
+                end
         end
 end
 
@@ -97,14 +114,16 @@ function DD_GUI.Affects:build_tabs()
                 self.tab_labels[definition.key] = definition.label
         end
 
-        if self.current_tab ~= "affects" and self.current_tab ~= "quest" then
+        if not self.tab_buttons[self.current_tab] then
                 self.current_tab = "affects"
         end
+        self:layout_tabs()
         self:style_tabs()
 end
 
 function DD_GUI.Affects:switch_tab(key)
-        if not self.consoles or not self.consoles[key] then
+        if not self.consoles or not self.consoles[key] or
+                (key == "files" and not DD_GUI.Files.available and self.current_tab ~= key) then
                 key = "affects"
         end
 
@@ -112,15 +131,22 @@ function DD_GUI.Affects:switch_tab(key)
         for tab_key, console in pairs(self.consoles or {}) do
                 if tab_key == key then
                         console:show()
-                        raiseWindow(console.name)
+                        if tab_key == "files" then
+                                console:raiseAll()
+                        else
+                                raiseWindow(console.name)
+                        end
                 else
                         console:hide()
                 end
         end
 
+        self:layout_tabs()
         self:style_tabs()
 
-        if key == "affects" and type(update_affects) == "function" then
+        if key == "files" then
+                DD_GUI.Files:replay()
+        elseif key == "affects" and type(update_affects) == "function" then
                 update_affects()
         elseif key == "quest" and type(update_quest_status) == "function" then
                 update_quest_status()

@@ -63,6 +63,9 @@
         "name": "EnemyConsole"
   },
   {
+        "name": "MediaFiles"
+  },
+  {
         "name": "GetCustomContent"
   },
   {
