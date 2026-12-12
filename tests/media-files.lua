@@ -165,7 +165,7 @@ local art = DD_GUI.Inspection
 local displayed, fields
 art.show = function(self, path, metadata) self:stop(); displayed, fields = path, metadata end
 rows = {"70|mobs/1_test.png", "287928|items/916_a_lute.png",
-  "500|items/extras/item/916_runes.png", "123|items/extras/room/22_runes.png"}
+  "500|items/extras/item/916_runes.png", "123|custom_rooms/extras/room/22_runes.png"}
 gmcp.Room = {Info={vnum=22}}
 manifest()
 local item = {owner="item", vnum=916, detail="", name="{Ga <red> lute{x", type="instrument", weight=3, value=0, level=12}
@@ -203,7 +203,8 @@ assert(displayed == lute and not fields)
 art:inspect({owner="item", vnum=916, detail="runes"})
 assert(art.wanted == "items/extras/item/916_runes.png")
 art:inspect({owner="room", vnum=22, detail="runes"})
-assert(art.wanted == "items/extras/room/22_runes.png")
+assert(art.wanted == "custom_rooms/extras/room/22_runes.png")
+assert(downloadQueue[1].url == CONTENT_BASE .. art.wanted)
 gmcp.Room.Info.vnum = 24
 art:resolve()
 assert(not art.request)
@@ -267,4 +268,22 @@ onDownloadDone(nil, FILELIST_LOCAL)
 fire(DD_GUI.content_download_timer)
 assert(message:find("All 4 published object images are cached", 1, true))
 assert(tabs.current_tab == "quest" and not f.active)
+
+local room_extra, object_extra = "custom_rooms/extras/room/910_throne.png", "items/extras/item/910_throne.png"
+local catalog = {}
+for _,path in ipairs({"items/extras/room/910_throne.png", "custom_rooms/910_throne.png", "custom_rooms/extras/item/910_throne.png"}) do
+  art:index(catalog, path, 123)
+end
+assert(not next(catalog))
+art:index(catalog, room_extra, 123)
+art:index(catalog, object_extra, 123)
+assert(catalog["room:910:throne"].path == room_extra and catalog["item:910:throne"].path == object_extra)
+-- Cached art works before the manifest arrives, without resolving to an
+-- object extra with the same vnum and keyword.
+art.catalog = nil
+for owner, path in pairs({item=object_extra, room=room_extra}) do
+  disk[ms_path .. "/" .. path] = 123
+  art:inspect({owner=owner, vnum=910, detail="throne"})
+  assert(displayed == ms_path .. "/" .. path)
+end
 print("Media Files checks passed")

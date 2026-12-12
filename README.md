@@ -425,8 +425,11 @@ checks select Files when there are downloads; background checks leave your
 current tab selected. Inspecting a known uncached image promotes
 it ahead of background files without interrupting the file already in flight.
 
-For extra descriptions use `items/extras/room/<room-vnum>_<key>.png` or
-`items/extras/item/<object-vnum>_<key>.png`. The key is the **first keyword
+For room extra descriptions use `custom_rooms/extras/room/<room-vnum>_<key>.png`
+(for example, `custom_rooms/extras/room/910_throne.png`). Object extras stay in
+`items/extras/item/<object-vnum>_<key>.png`. Both paths are relative to the
+server's `custom/` directory and are mirrored in the profile's `DD_GUI_Content/`
+cache. The key is the **first keyword
 of the matched extra description**, lowercased, with characters other than
 ASCII letters, digits and hyphens replaced by underscores. Keep first keywords
 distinct within an owner. For example, an extra listed as `runes inscription`
