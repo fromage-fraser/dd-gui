@@ -2,6 +2,7 @@ DD_GUI = DD_GUI or {}
 local lfs = require "lfs"
 local Art = DD_GUI.Inspection or {}
 DD_GUI.Inspection = Art
+local extra_root = {room = "custom_rooms/extras/room/", item = "items/extras/item/"}
 
 -- Index only catalogued images. The slug is descriptive; the identity is the
 -- prototype vnum (plus the owner and first matched keyword for extra art).
@@ -9,9 +10,10 @@ function Art:index(catalog, path, size)
   local id = path:match("^items/(%d+)_[^/]+%.png$")
   local owner, detail = "item", ""
   if not id then
-    owner, id, detail = path:match("^items/extras/(%a+)/(%d+)_([a-z0-9_%-]+)%.png$")
+    local root
+    root, owner, id, detail = path:match("^([^/]+/extras/(%a+)/)(%d+)_([a-z0-9_%-]+)%.png$")
+    if not id or extra_root[owner] ~= root then return end
   end
-  if not id or (owner ~= "room" and owner ~= "item") then return end
   local key = owner .. ":" .. id .. ":" .. detail
   if not catalog[key] or path < catalog[key].path then
     catalog[key] = {path = path, size = size}
@@ -219,7 +221,7 @@ local function cached_entry(owner, id, detail)
     if size and size > 0 then return {path=p, size=size} end
   end
   if detail ~= "" then
-    local asset = entry("items/extras/" .. owner .. "/" .. id .. "_" .. detail .. ".png")
+    local asset = entry(extra_root[owner] .. id .. "_" .. detail .. ".png")
     if asset then return asset end
   end
   if owner ~= "item" or lfs.attributes(root, "mode") ~= "directory" then return end

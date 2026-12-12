@@ -425,10 +425,10 @@ local function process_file_list_chunk(scan)
       if existing_path ~= "" then
         local size = tonumber(sizeStr)
         local missing = size ~= lfs.attributes(existing_path, "size")
+        if DD_GUI.Inspection then DD_GUI.Inspection:index(scan.art, relPath, size) end
         if relPath:match("^items/.+%.png$") then
           scan.items = scan.items + 1
           if missing then scan.missing_items = scan.missing_items + 1 end
-          if DD_GUI.Inspection then DD_GUI.Inspection:index(scan.art, relPath, size) end
         end
         if missing then
           table.insert(downloadQueue, media_item(relPath, size))
