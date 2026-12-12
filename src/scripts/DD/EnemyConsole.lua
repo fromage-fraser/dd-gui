@@ -277,6 +277,7 @@ local function set_enemy_fade_alpha(alpha)
   if EnemyFadeLayer and EnemyFadeLayer.setStyleSheet then
     EnemyFadeLayer:setStyleSheet(enemy_fade_css(DD_GUI.enemy_defeat_alpha))
   end
+  if DD_GUI.Inspection then DD_GUI.Inspection:raise() end
 end
 
 function DD_GUI.cancel_enemy_defeat_transition()
@@ -404,6 +405,7 @@ function DD_GUI.start_enemy_defeat_transition(on_complete)
 end
 
 function build_enemy_console()
+  if DD_GUI.Inspection then DD_GUI.Inspection:clear_layers() end
   if DD_GUI.cancel_enemy_defeat_transition then
     DD_GUI.cancel_enemy_defeat_transition()
   end
