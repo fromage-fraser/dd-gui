@@ -231,7 +231,7 @@ local function current_content_prefixes()
 
     -- Form portraits override normal and character-named portraits in
     -- update_vitals(), so promote the active form to the front of the queue.
-    local form = type(vitals) == "table" and tostring(vitals.form or ""):lower()
+    local form = type(vitals) == "table" and tostring(vitals.form or ""):lower() or ""
     signature[#signature + 1] = "form:" .. form
     if form ~= "" and form ~= "normal" then
       if tostring(base.class or "") == "Shape Shifter" or
@@ -300,8 +300,9 @@ local function ensure_dir_for(path)
 end
 
 -- Event handlers
-function onDownloadDone(_, filename)
+function onDownloadDone(_, filename, bytes)
   if not is_dd_gui_download(filename) then
+    DD_GUI.Files:native_result(filename, bytes)
     return
   end
 
@@ -317,13 +318,15 @@ function onDownloadDone(_, filename)
     return
   end
 
+  DD_GUI.Files:finish(bytes, nil, #downloadQueue)
   set_active_download(nil)
   -- Yield to the client event loop before starting another request.
   schedule_next_download()
 end
 
-function onDownloadError(badFile, reason)
+function onDownloadError(_, reason, badFile)
   if not is_dd_gui_download(badFile) then
+    DD_GUI.Files:native_result(badFile, nil, reason)
     return
   end
 
@@ -344,8 +347,18 @@ function onDownloadError(badFile, reason)
     return
   end
 
+  DD_GUI.Files:finish(nil, reason or "Download failed", #downloadQueue)
   set_active_download(nil)
   schedule_next_download()
+end
+
+local function request_download(path, url)
+  local ok, accepted, detail = pcall(downloadFile, path, url)
+  if not ok or not accepted then
+    onDownloadError(nil, (ok and detail or accepted) or "Request rejected", path)
+  elseif DD_GUI.Files.active then
+    DD_GUI.Files.active.wire_url = detail
+  end
 end
 
 -- Kick-off
@@ -360,7 +373,7 @@ function get_custom_content()
   set_list_download_active(true)
   set_active_download(FILELIST_LOCAL)
   ensure_dir_for(FILELIST_LOCAL)
-  downloadFile(FILELIST_LOCAL, FILELIST_URL)
+  request_download(FILELIST_LOCAL, FILELIST_URL)
 end
 
 -- Read, queue, and start
@@ -387,7 +400,7 @@ local function process_file_list_chunk(scan)
       local existing = lfs.attributes(existing_path, "size")
 
       if existing == nil or tonumber(sizeStr) ~= tonumber(existing) then
-        table.insert(downloadQueue, { url = CONTENT_BASE .. relPath, saveto = saveto })
+        table.insert(downloadQueue, { url = CONTENT_BASE .. relPath, saveto = saveto, size = tonumber(sizeStr) })
       end
     end
   end
@@ -440,11 +453,8 @@ function start_next_download()
   DD_GUI.content_download_queue = downloadQueue
   set_active_download(nextDownload.saveto)
   ensure_dir_for(nextDownload.saveto)
-  local ok, result = pcall(downloadFile, nextDownload.saveto, nextDownload.url)
-  if not ok or result == false then
-    set_active_download(nil)
-    schedule_next_download()
-  end
+  DD_GUI.Files:start(nextDownload, #downloadQueue)
+  request_download(nextDownload.saveto, nextDownload.url)
 end
 
 -- Replace the previous callbacks when local source files are reloaded. Without
@@ -460,4 +470,9 @@ end
 DD_GUI.download_event_handlers = {
   done = registerAnonymousEventHandler("sysDownloadDone", "onDownloadDone"),
   error = registerAnonymousEventHandler("sysDownloadError", "onDownloadError"),
+  progress = registerAnonymousEventHandler("sysDownloadFileProgress", function(_, url, received, total)
+    DD_GUI.Files:progress(url, received, total)
+  end),
+  play = registerAnonymousEventHandler("gmcp.Client.Media.Play", function(event) DD_GUI.Files:native_request(event) end),
+  load = registerAnonymousEventHandler("gmcp.Client.Media.Load", function(event) DD_GUI.Files:native_request(event) end),
 }
