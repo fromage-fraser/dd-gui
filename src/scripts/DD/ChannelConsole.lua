@@ -621,6 +621,22 @@ function DD_GUI.Comms:build()
         end
 end
 
+local function fit_visible_console(console)
+        local columns = type(getColumnCount) == "function" and getColumnCount(console.name)
+        -- Geyser's wrap estimate can differ by a column or two due to the scrollbar.
+        if columns and console.wrapAt and math.abs(columns - console.wrapAt) <= 2 then
+                return
+        end
+
+        -- A console laid out while hidden may keep its old native viewport even
+        -- after show(). Give it a real resize, then restore Geyser's exact bounds.
+        local width, height = math.floor(console:get_width()), math.floor(console:get_height())
+        if width > 1 and height > 0 then
+                resizeWindow(console.name, width - 1, height)
+                console:reposition()
+        end
+end
+
 function DD_GUI.Comms:switch_tab(key)
         if not self.consoles or not self.consoles[key] or not self:is_channel_visible(key) then
                 key = "all"
@@ -632,6 +648,7 @@ function DD_GUI.Comms:switch_tab(key)
 
         self.current_tab = key
         self.consoles[key]:show()
+        fit_visible_console(self.consoles[key])
         ChannelConsole = self.consoles[key]
         self:style_tabs()
 end
