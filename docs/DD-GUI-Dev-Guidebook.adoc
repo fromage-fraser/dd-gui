@@ -1,0 +1,228 @@
+= DD-GUI Dev Guidebook
+:toc:
+:toclevels: 2
+:sectanchors:
+
+DD_GUI is a Lua package that runs inside a player's Mudlet profile. DD4 is the game server: it decides where the character is, which exits are locked and what an inspected object is. The GUI turns that information into widgets and sends ordinary game commands when the player acts. You can work on the client without running a copy of the server.
+
+Start with <<first-change>> if you are new here. For a specific job, jump to <<panels>>, <<mapper>>, <<media>>, or <<release>>. The link:../README.md[README] has the connection and installation instructions.
+
+[[first-change]]
+== Your first change: follow a Comms tab
+
+. Clone the repository anywhere writable. Install Git, an editor, Mudlet and a Lua 5.1 interpreter. Only package maintainers need the publishing setup in <<release>>.
+. From the repository root, run `lua tests/comms-layout.lua`. The test supplies its own Mudlet widgets; it does not connect to DD4.
+. Open link:../tests/comms-layout.lua[the test] beside link:../src/scripts/DD/ChannelConsole.lua[ChannelConsole.lua]. Find `switch_tab` in both. Notice that the test selects Yell and Shout with a hidden console's old viewport width, then repeats the selection after the pane narrows. It checks the usable text width, not just the width requested from the layout.
+. To try a change interactively, use a separate Mudlet test profile. For small Lua changes, edit the installed script in Mudlet's editor and exercise the control. The Git checkout is the source of record: transfer the change there, add or adjust the regression test and review the diff. Reinstalling a package can replace edits made only in Mudlet.
+
+A useful manual check for this example: open All, Yell and Shout in turn, drag the panel separator in layout mode, lock the layout again, then switch back. The scrollbar should sit at the right edge in each tab, text should use the available width, and the existing history should still be there. This checks the native widget behaviour that a Lua stub cannot test.
+
+[[source-map]]
+== Where to make a change
+
+[cols="1,2",options="header"]
+|===
+|Location |What it owns
+|link:../mfile[mfile] |Muddler package name, version and output settings. The runtime version is also declared in link:../src/scripts/DD/folder.lua[folder.lua].
+|link:../src/scripts/DD/scripts.json[scripts/DD/scripts.json] |The main script list and its ordering. A new Lua file alone does not register a Mudlet script; follow the neighbouring JSON entry and filename. The update scripts have their link:../src/scripts/DD/UpdateFunctions/scripts.json[own list].
+|link:../src/scripts/DD/UpdateFunctions[UpdateFunctions/] |Bootstrap and the functions that read the latest GMCP tables and update a particular view.
+|link:../src/scripts/DD[The main scripts] |Widget construction, layout, theme, mapper, compass, user interactions and media. Start with the owning panel, not the global bootstrap.
+|link:../src/aliases/DD[aliases], link:../src/triggers/DD[triggers], link:../src/keys/DD_GUI[keys], link:../src/timers/DD_GUI[timers] |Mudlet entry points. The JSON describes the pattern, binding or schedule; the adjacent Lua implements it. Mapping triggers and aliases have their own subdirectories.
+|link:../src/resources[resources/] |Files shipped inside the package, including frame artwork and the starter map. Downloadable media is a separate collection; see <<media>>.
+|link:../tests[tests/] |Standalone Lua regression scripts with Mudlet API stubs.
+|link:../scripts/build-and-upload.ps1[build-and-upload.ps1] |Maintainer build *and production upload*, not a test or preview command.
+|===
+
+[[lifecycle]]
+== From login to a painted panel
+
+. *Package load.* `folder.lua` establishes `DD_GUI`, profile and content paths, and the install/uninstall handlers. DD_GUI owns the native mapper and suppresses the conflicting generic mapper before building the screens.
+. *Login and reconnect.* link:../src/triggers/DD/LoginBootstrap.lua[LoginBootstrap.lua] waits for character identity, vitals, stats and worth rather than assuming the welcome line means data is ready. Package installation can also call `bootstrap("install")`.
+. *Construction.* link:../src/scripts/DD/UpdateFunctions/bootstrap.lua[bootstrap.lua] builds roots, boxes, consoles and compass, loads the map, starts the content check and refreshes views from the available snapshot. A second call on the same ready version reuses the widgets. A source reload cancels the old settle timer; a versioned rebuild hides old roots rather than deleting a live widget tree mid-repaint.
+. *Updates during play.* Mudlet exposes structured server messages as Lua tables such as `gmcp.Char.Items` and raises events such as `gmcp.Char.Items`. The bootstrap script registers handlers and coalesces pending panel refreshes on a short timer. Mapping, downloads and inspections also have their own handlers. Prefer an update for the owning panel over a global redraw on every vitals tick.
+
+Distinguish *state* from an *event*. It makes sense to redraw the current inventory or current room after a reconnect. Replaying the last chat message would duplicate history; replaying the last inspection would show an unrequested preview. Neither belongs in `DD_GUI.refresh_data()`. Handle missing fields and old payload shapes before touching widgets: a new profile, an older server and a reconnect can all produce incomplete data.
+
+There are text and timer entry points as well. Despite its name, the link:../src/triggers/DD/triggers.json[OnPrompt trigger] is registered with the broad pattern `^`; its link:../src/triggers/DD/OnPrompt.lua[Lua handler] calls several of the same update functions. Check both paths before adding costly work to a renderer. The link:../src/timers/DD_GUI/DD_GUI_anti_idle.lua[anti-idle timer] is separate from UI refresh: every 15 minutes it can send `ql` or `lfq` if Mudlet does not have focus.
+
+[[panels]]
+== Panels and their inputs
+
+[cols="1,2,2",options="header"]
+|===
+|View |Input |Start reading here
+|Room, combat and inspection | `Room.Info`, `Char.Vitals.position`, `Char.Enemies`; one-shot `Char.Inspection` |link:../src/scripts/DD/UpdateFunctions/update_travel.lua[update_travel.lua], link:../src/scripts/DD/UpdateFunctions/update_enemy.lua[update_enemy.lua], link:../src/scripts/DD/EnemyConsole.lua[EnemyConsole.lua], link:../src/scripts/DD/Inspection.lua[Inspection.lua]
+|Character and gauges | `Char.Base`, `Char.Stats`, `Char.Worth`, `Char.Vitals`, `Char.Affect` |link:../src/scripts/DD/UpdateFunctions/update_vitals.lua[update_vitals.lua], link:../src/scripts/DD/CharsheetConsole.lua[CharsheetConsole.lua], link:../src/scripts/DD/DD_GUI.GaugesBox.lua[GaugesBox]
+|Inventory and equipment | `Char.Items`, carry stats, `Char.Worn`, character class/form |link:../src/scripts/DD/InventoryConsole.lua[InventoryConsole.lua], link:../src/scripts/DD/UpdateFunctions/update_inventory.lua[update_inventory.lua], link:../src/scripts/DD/UpdateFunctions/update_equipped.lua[update_equipped.lua]
+|Affects, Quest Status and Files | `Char.Affect`, `Char.Quest`, local transfer events |link:../src/scripts/DD/AffectsConsole.lua[AffectsConsole.lua], link:../src/scripts/DD/UpdateFunctions/update_affects.lua[update_affects.lua], link:../src/scripts/DD/UpdateFunctions/update_quest_status.lua[update_quest_status.lua], link:../src/scripts/DD/MediaFiles.lua[MediaFiles.lua]
+|Comms | `Char.Channels` controls tab availability; `Comm.Channel.Text` carries messages |link:../src/scripts/DD/ChannelConsole.lua[ChannelConsole.lua]
+|===
+
+=== Room, combat and temporary previews
+
+Travel mode shows area and sector, room name, and visible room flags (`None` when empty). It does not show an enemy health gauge. Combat uses the first enemy's name, image and hitpoints; both the old nested row with `isnpc` and the flat row with `vnum` are supported. Clamp the gauge so even an out-of-range value cannot extend it past the image. When combat ends, fade through black to the replacement. A new active enemy takes priority over an outgoing transition.
+
+An inspection is an overlay, not a change of target. For example, after DD4 resolves `examine lute`, `Char.Inspection` identifies an `item` owner, prototype vnum and optional detail key. `Inspection.lua` resolves art through the catalogue, fades it in, holds for four seconds and fades back to the *current* underlying view. With item stats present the caption shows name, type, weight, base value (not a shop price) and level. Older payloads need not have stats. The same path supports successful look, read, examine, vault inspect and immortal ostat operations that emit the event.
+
+Looking at a visible NPC previews its name and a snapshot of that individual's HP, without its level. An unknown mob portrait may fall back to the default; an object without art gets no placeholder. A missing room extra leaves the room view alone. Looking at a player or listing the room is not a mob inspection. To add art without changing Lua, see <<asset-names>>.
+
+=== Character sheet, gauges and portrait tiles
+
+The footer shows HITS, MANA, XP and MOVES. Fills are bounded and brighten as the resource fills; hovering shows the current and maximum values. Repaint the numeric gauge without rebuilding the portrait and text when only vitals change.
+
+[cols="2,2,2",options="header"]
+|===
+|Character |Below level 100 |Level 100 and above
+|Ordinary |THIRST and HUNGER |Neither
+|Vampire subclass |BLOOD only |BLOOD only
+|Werewolf subclass |THIRST, HUNGER and RAGE |RAGE only
+|===
+
+Read level from `Char.Worth.level` and subclass from `Char.Base.subclass`. Both BLOOD and RAGE use `Char.Vitals.rage/maxrage`; hunger and thirst use their own current/maximum pairs. A missing or nonpositive maximum suppresses that gauge. BLOOD and RAGE have numeric tooltips; HUNGER and THIRST intentionally do not.
+
+Conditions share the bottom-right corner of the portrait rather than reserving fixed slots. The grid places five touching 19-pixel tiles right-to-left, then wraps upward. It retains activation order and closes gaps when an effect clears. Tile and artwork fade together. The tankard uses `drunk/maxdrunk`; affect tiles use the longest matching duration, fully bright at 20 ticks. A zero-tick entry stays faint until it disappears from the GMCP list; a negative duration is treated as indefinite.
+
+The icon definitions cover poison/nausea, hold, curse, slow, confusion, dazed, no recall, swallowed, blindness, prayer plague, damage over time, prone, faerie fire, sleep, charm, and eye/head/arm/leg/heart/tail/torso trauma. When adding one, update the match definition, artwork, display order and short tooltip in `CharsheetConsole.lua`. Test it alongside another active condition and after dispel, not just in isolation.
+
+=== Inventory, quests and Comms
+
+Inventory walks nested item rows, displays quantities and strips visual annotations rather than interpreting them. Strip both complete ANSI colour sequences and the bare SGR fragments DD4 can leave behind *before* removing bracketed tags. The footer shows count and weight against their limits. Equipment instead represents every wear slot, distinguishing `[empty]` from `[prohibited]`.
+
+The Affects view aligns effect names, modifiers and durations. Quest Status accepts available, cooldown, active and ready-to-return states. It reports kill/retrieve objectives, target, room and area, giver, timers, quest points and level requirements as applicable; absent data is not the same as having no active quest. Files shares this tab rail only during transfer activity (<<media>>).
+
+Comms always has an All tab; other tabs require access *and* enablement in `Char.Channels`. Routing normalizes channel names and preserves the speaker and channel colour. Tab order and message history belong to the profile; rebuilding restores them instead of re-consuming the last GMCP message. Each tab has its own native console and scrollback. A hidden console can retain an old viewport after a resize. On selection, compare its native column count with Geyser's wrap estimate; correct a stale viewport without clearing it. See <<first-change>> for the regression check.
+
+=== Layout and styling
+
+link:../src/scripts/DD/BoxesDefinitions.lua[BoxesDefinitions.lua] owns container geometry and stacking; link:../src/scripts/DD/ResetLayout.lua[ResetLayout.lua] controls editing and persistence. Inventory/Equipped and Affects/Quest Status split the right column equally by default. link:../src/scripts/DD/FrameGrid.lua[FrameGrid.lua] draws shared edges and one square at each junction: do not put an independent four-sided border on every neighbouring panel. In edit mode the separators resize both neighbours; in play mode controls and scrollback must receive the mouse. The compass remains square and independently movable.
+
+link:../src/scripts/DD/GoldBoxTheme.lua[GoldBoxTheme.lua] owns the shared palette, gauge fills, black scrollbar tracks with square thumbs, tooltips, and native mapper menus/controls. The room-entry flash (about 2.42 seconds) and combat pulse (two seconds per cycle) belong *behind* the braid on all four edges, including the edge shared with the map. Leave the links visible against black. Gauge columns have their own dividers and an even inset. Keep the compact transparent map title free of an underline so it does not hide northern rooms. Use link:../src/scripts/DD/ImageFit.lua[ImageFit.lua] for image sizing rather than stretching an image to fit the box.
+
+[[mapper]]
+== Mapper, doors and navigation
+
+DD_GUI drives Mudlet's native map itself. Do not install `generic_mapper` or depend on functions it leaves behind. link:../src/scripts/DD/InitialiseMapper.lua[InitialiseMapper.lua] chooses the profile's saved map first, a legacy package-local map second (migrating it), then the bundled Mud School map. It guards against loading the same native map repeatedly in one session. link:../src/scripts/DD/GMCPMapper.lua[GMCPMapper.lua] learns and updates rooms; link:../src/scripts/DD/CompassExits.lua[CompassExits.lua] resolves door state for both the mapper and the compass.
+
+=== What gets mapped
+
+Use the room vnum as the identity, not the displayed name. `Room.Info` may include stable `area_id`, sector number/text, description, flags, tags, exit destinations, door states/names, movement costs, special exits and arrival metadata. Older payloads may give only direction and destination. The mapper stores DD4 metadata in native room/area user data (`dd_gui.*`); use `ddmap info` or the context menu's *Show DD4 room data* to inspect it.
+
+Directional arrivals can repair the previous outbound link to a newly discovered room. Do not infer an ordinary step from a teleport, or move existing hand-positioned rooms to match an inferred layout. Stale-link cleanup is restricted to GUI-managed rooms. Movement costs inform path weights; walls are visible stubs, not routes. First-fit zoom is chunked for large areas and does not continually override manual zoom. `ddmap fit` requests a new fit.
+
+Map symbols are compact hints: `!` danger, `Q` questmaster, `B` bank, `T` trainer, `H` healer, `$` shop, `A` arena, `V` vault, `C` crafting and `S` safe. Remove a GUI-owned symbol when its condition disappears; preserve a user's symbol. A mapped quest destination can also receive a gold highlight.
+
+=== From a closed door to a keypress
+
+. On `gmcp.Room.Info`, normalize the snapshot by room and direction, including nested GMCP objects. Rich `exit_details` provides state. A scalar in the legacy `exits` map is a *destination vnum*, never a door code. An empty rich snapshot with no listed exits clears stale state; empty rich details alongside legacy destinations must still allow text/native fallback.
+. The link:../src/triggers/DD/Mapping[mapping triggers] also read the room's exits line: plain directions are open, parentheses indicate closed, square brackets indicate locked. An explicit marker survives the click-time refresh until fresh room data supersedes it. Native doors are a fallback per direction; the GUI cache also covers up/down where native drawing is limited.
+. Both mouse and keyboard actions reach link:../src/scripts/DD/compass.resize.lua[the compass movement routine]. It checks the *current* room at press time. For east, open or unknown sends `east`; closed sends `open east`, then `east`; locked sends `unlock east`, `open east`, then `east`. A wall sends nothing. Failed movement feedback corrects the pending direction for the next attempt. Native door codes are 0 (no marker), 1 (open), 2 (closed) and 3 (locked); 4 is the GUI's wall state, not a native locked door.
+
+Clicking a reachable room starts a speedwalk. Safe mode waits for each expected room transition and stops on failure or divergence. Fast mode sends the route without that confirmation. The context menu also supports centring, avoidance and area reset. Reset acts on one selected area only, asks for confirmation and expires; use the dialog, the console link or `ddmap reset` to confirm a *pending* request. Test resets on a copy, not on a player's only map.
+
+[[media]]
+== Media, previews and the Files tab
+
+The package and the art catalogue are released separately. The public https://www.dragons-domain.org/main/gui/custom/files.php[media manifest] lists a decimal byte count, a literal vertical bar and a path relative to https://www.dragons-domain.org/main/gui/custom/[the custom content root]. For example, the path portion for the lute is `items/916_a_lute.png`; do not prepend another `custom/` when looking it up.
+
+link:../src/scripts/DD/GetCustomContent.lua[GetCustomContent.lua] checks the manifest on login/reconnect and on a manual `gcc` or `lua bootstrap()`. It scans in batches and queues files that are absent or have a different byte count. This is a *size check*, not a checksum: a same-length replacement will not invalidate an otherwise matching cache. Only one queued download runs at a time. The active room, enemy, avatar/form and requested inspection art take priority over background work without interrupting the transfer in flight. Inspection indexes the catalogue while it is scanned; looking at the object is not required to download it.
+
+Files appears beside Affects and Quest Status when there is transfer work. Automatic sync does not steal focus; a manual check can select Files when downloads are found. The top bar summarizes bytes and file counts (count-based progress if sizes are unknown). Each row shows one file, with source URL, local path, bytes and any error in its tooltip. Native sound playback provides completion/failure, not incremental byte counts. The view retains up to 16 recent entries and ordinarily disappears 12 seconds after activity ends; it stays while being read. No Files tab on a cache hit is expected.
+
+[[asset-names]]
+=== Naming and placing artwork
+
+The paths below are relative to the published `custom/` directory or the local `DD_GUI_Content/` cache. Prefer 560 x 300 PNGs (56:30) for scene art and 160 x 200 PNGs for portraits. Filenames are lowercase. Coordinate with the content maintainer for publication; putting a PNG in a developer's profile does not add it to the public manifest.
+
+[cols="1,2,2",options="header"]
+|===
+|Kind |Example relative path |How it is selected
+|Room | `custom_rooms/3054_by_the_temple_altar.png` |Room vnum and normalized name. Without room art, use the sector image, e.g. `environments/9_sect_air.png`.
+|Mob | `mobs/1_puff.png` |Vnum and normalized mob name (apostrophes become underscores). Inspection can fall back by unambiguous vnum, then to `mobs/0_default.png`.
+|Object | `items/916_a_lute.png` |One image per prototype vnum; the suffix is descriptive. Renaming an instance does not change the lookup.
+|Room extra | `custom_rooms/extras/room/910_throne.png` |Room vnum and the first keyword of the matched extra. This is *not* under `items/`.
+|Object extra | `items/extras/item/916_runes.png` |Object vnum and first keyword. Both words of an extra named `runes inscription` resolve to `runes`; missing detail art falls back to the object portrait.
+|Avatar | `avatars/abbadon.png`, `avatars/human_female_1.png` |Applicable form overrides the character-named file; otherwise prefer character name, then race/sex, then `avatars/default_char.png`. The race/sex filename has no class component.
+|===
+
+For extra descriptions, use distinct first keywords within each owner. The published key is lowercase ASCII letters, digits, hyphens or underscores; other characters are replaced with underscores. For new asset lookups use `DD_GUI.asset_path(relative)` rather than joining filenames by hand. link:../src/scripts/DD/AssetPaths.lua[AssetPaths.lua] separates URL encoding from filesystem encoding: a literal question mark travels as `%3F` but is cached on Windows under `.dd-escaped/` as `~3F`. The downloader and renderer must resolve the same local file.
+
+*Worked check:* publish the lute at the relative path above, verify that its path and byte count are in the manifest, then run `gcc` in a test profile. Examine the lute: expect its name/type, weight/value/level and an image, followed by the room or current enemy. If the file is already cached, the preview should work without a transfer. If the preview never appears, check `Char.Inspection` for owner, vnum and detail before changing the renderer.
+
+[[storage]]
+== Profile data and package replacement
+
+Use `getMudletHomeDir()` to find the *active profile*, not the Mudlet installation. On Windows a typical root is `%USERPROFILE%/.config/mudlet/profiles/<profile>/`. All paths below start there.
+
+[cols="2,3",options="header"]
+|===
+|Path |Ownership and recovery
+| `DD_GUI/` |Replaceable installed package. Never store the only copy of a player map, downloaded image or development change here.
+| `DD_GUI_Content/` |Reusable media and layout. Subdirectories include `audio/`, `avatars/`, `compass/`, `custom_rooms/`, `environments/`, `items/`, `mobs/`, `maps/` and `layout/`. `custom_filelist.txt` is the downloaded manifest. Asset lookup prefers a cached file and can fall back to packaged resources.
+| `dragons_domain_mapper.dat` |Player's persistent native map. Distinct from both the bundled `maps/mud_school.dat` and the generic mapper's `map/autosave.dat`.
+| `dragons_domain_comms.log`, `dragons_domain_comms_tabs.txt` |Per-profile chat history and preferred tab order. Use test data rather than sharing a player's log in a bug report.
+|===
+
+`reinstallgui` downloads the plain package URL to a staging file *before* removing the installed GUI. Profile-level timers and event handlers survive the handoff, wait for Mudlet's uninstall to settle, install the completed local file and report the installed version or error. It can reinstall the same version and retain the media cache. Do not replace this with an immediate uninstall/install pair or add a version query string to the package URL.
+
+[[controls]]
+== Command and key reference
+
+[cols="1,2",options="header"]
+|===
+|At the Mudlet prompt |Effect
+| `ddguiversion` |Report the installed package version, including on builds without package metadata access.
+| `lua bootstrap()` |Build or refresh the GUI from available state and check custom media. It does not install a new package.
+| `gcc` |Check the media manifest; display Files for new transfers or report that the cache is up to date.
+| `layoutgui`, `layoutgui on`, `layoutgui off` |Toggle or choose layout editing. Leaving edit mode saves the layout.
+| `resetgui` |Restore default geometry. Does not reset the map.
+| `ddmap on`, `ddmap off` |Enable or disable the DD_GUI mapper.
+| `ddmap info`, `ddmap room`, `ddmap audit` |Show the current room's persisted metadata, or audit the map for overlaps, unnamed rooms and dangling exits without changing it.
+| `ddmap fit`, `ddmap safe`, `ddmap fast` |Refit the current area, or choose confirmed/immediate speedwalking.
+| `ddmap reset`, `ddmap cancel` |Confirm or cancel an already requested area reset. These are not layout commands.
+| `ddmap cleanup`, `ignores` |Remove the conflicting generic mapper; the legacy ignore-pattern alias is unnecessary for GMCP mapping.
+| `ugui`, `reinstallgui` |Uninstall, or stage and reinstall the published GUI. Mudlet's package manager also supports manual removal.
+|===
+
+The keypad mirrors the compass: top row `7/8/9` = equipment/north/up, middle `4/5/6` = west/look/east, bottom `1/2/3` = scan/south/down. Keypad arrows move horizontally; PgUp/PgDn move up/down, Clear looks and Insert scans. Keypad Home and End cover Num Lock off for equipment and scan. Both click and key paths highlight the pressed cell. `Ctrl+Shift+Alt+C` clears the main text window. Check the link:../src/keys/DD_GUI/keys.json[key definitions] when changing either path.
+
+[[release]]
+== Testing and releasing
+
+Run the three scripts from the checkout root with Lua 5.1. No FTP, running server or live profile is needed:
+
+[source,shell]
+----
+lua tests/comms-layout.lua
+lua tests/inventory-names.lua
+lua tests/media-files.lua
+----
+
+The first checks tab geometry after switching and resizing; the second checks compact inventory names with colour fragments and tags; the third exercises the media queue, paths, Files progress and inspection behaviour with stubbed downloads and timers. For interactive checks, exercise the change in a test profile at two panel sizes and after reconnect. For GMCP changes, try an absent field or a legacy shape as well as a full snapshot. For persistence changes, confirm a reinstall preserves the map, cache and history.
+
+*For a documentation-only PR*, check links, render the AsciiDoc and review the diff. Do not bump the package version, run the release helper, or reinstall a client. The guide uses standard AsciiDoc with no include files, extensions or network dependency to read. To preview with Asciidoctor installed, use `asciidoctor -o /path/to/preview.html docs/DD-GUI-Dev-Guidebook.adoc` with an output path outside the checkout.
+
+*For a GUI/package source release*, follow link:../AGENTS.md[the repository instructions]:
+
+. Work on a branch from upstream `main`. Update both `mfile` and `DD_GUI.package_version` in `folder.lua` for the new release. Run the relevant tests.
+. On the maintainer machine, install Java and follow the https://github.com/demonnic/muddler/wiki/Installation#basic-installation[Muddler setup] so `muddle` is on PATH. The helper also needs PowerShell, `curl.exe` and the locally provisioned, ignored `.dd-gui-ftp.netrc`. Never print or commit that file. Contributors without credentials can run the tests and submit source for maintainer publication.
+. When ready to publish, run the following *from the repository root*. It rebuilds and uploads *both* files, `build/DD_GUI.mpackage` and `build/DD_GUI.xml`, to the production GUI directory. It is not a dry run.
++
+[source,powershell]
+----
+./scripts/build-and-upload.ps1
+----
+
+. Commit and push the change, open and merge the PR to the upstream default branch, and update the local checkout to the merged state. In a test profile use `reinstallgui` followed by `ddguiversion` to verify the published package. GUI publication does not require a DD4 server restart.
+
+[[troubleshoot]]
+== Troubleshooting by symptom
+
+*Blank or stale panel after login.* First check `ddguiversion`. At the Mudlet prompt, `lua display(gmcp.Room.Info)` shows the room input; use the appropriate `gmcp.Char` table for another panel. Check `lua display(DD_GUI.last_bootstrap_error)` and `lua display(DD_GUI.last_data_refresh_error)`. A successful `lua bootstrap()` should refresh the existing interface. Do not fix missing data by unconditionally rebuilding widgets.
+
+*Freeze while reading a map.* Note the filename, not just the last line printed. DD_GUI's own map is `dragons_domain_mapper.dat`; `map/autosave.dat` or a dated `map/*map.dat` is a different load. DD_GUI quarantines the legacy autosave and newest legacy snapshot with a `.dd_gui_disabled` suffix rather than deleting them. On an older responsive profile use `ddmap cleanup` and restart Mudlet. If it cannot boot, close Mudlet, back up the profile and move the identified legacy file aside before restarting. Do not delete the player's persistent map or assume every login freeze is a map problem.
+
+*Compass sends a raw direction for a closed door.* In the affected room compare `gmcp.Room.Info.exit_details`, the printed exits line and `ddmap info`. Verify the room vnum before and after reconnect. Test both click and keypad without changing rooms between observations. Trace the normalized per-direction state in `CompassExits.lua` before changing the key binding.
+
+*Art missing or Files shows nothing.* Check the manifest entry, exact relative path, expected byte count and resolved profile file. For a room extra, verify `custom_rooms/extras/room/`, not `items/extras/room/`. Run `gcc`; a cache hit normally needs no Files tab. On Windows compare the encoded URL to the escaped *local* path, not the two literal filenames. If a download fails, its Files tooltip includes both paths and the reason.
+
+*A scrollbar appears in the middle of one Comms tab.* Compare `getColumnCount` on the visible native console with the width Geyser thinks it has. Changing only the wrap setting cannot move the scrollbar. Use the Yell/Shout test in <<first-change>> before altering styles shared by every console.
