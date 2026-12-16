@@ -3,6 +3,9 @@ local lfs = require "lfs"
 local Art = DD_GUI.Inspection or {}
 DD_GUI.Inspection = Art
 local extra_root = {room = "custom_rooms/extras/room/", item = "items/extras/item/"}
+-- DD4's autocoin look-in reports the same two item prototypes for every
+-- defeated mob (OBJ_VNUM_CORPSE_NPC and OBJ_VNUM_REMAINS in merc.h).
+local shared_remains = {["10"] = true, ["571"] = true}
 
 -- Index only catalogued images. The slug is descriptive; the identity is the
 -- prototype vnum (plus the owner and first matched keyword for extra art).
@@ -279,6 +282,7 @@ end
 function Art:inspect(data)
   if type(data) ~= "table" then return end
   local owner, id, detail = data.owner, tostring(data.vnum or ""), data.detail or ""
+  if owner == "item" and shared_remains[id] then return end
   if (owner ~= "room" and owner ~= "item" and owner ~= "mob") or not id:match("^%d+$")
       or type(detail) ~= "string" or not detail:match("^[a-z0-9_%-]*$") then return end
   local fields = caption_fields(data)
