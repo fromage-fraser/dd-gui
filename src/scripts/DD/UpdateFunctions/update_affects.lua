@@ -1,11 +1,15 @@
 debug.setmetatable(nil, { __index=function () end })
 
-local function get_duration_text(value)
+local function get_duration_text(value, unit)
   if value == nil then
     return ""
   end
 
   local duration = tonumber(value)
+  if unit == "rounds" and duration then
+    return tostring(duration) .. (duration == 1 and " round" or " rounds")
+  end
+
   if duration and duration < 0 then
     return "indefinite"
   elseif duration and duration == 0 then
@@ -105,7 +109,7 @@ function update_affects()
       amount = tostring(affect.mod_amount)
     end
 
-    local duration = get_duration_text(affect.duration)
+    local duration = get_duration_text(affect.duration, affect.unit)
     rows[#rows + 1] = {
       name = affect.name or "",
       modifier = modifier,

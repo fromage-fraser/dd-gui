@@ -374,6 +374,13 @@ local AFFECT_ICON_DEFINITIONS = {
     end,
   },
   {
+    key = "deaf",
+    matches = function(name, gives)
+      return gives == "deafness" or gives == "deaf" or
+             name == "deafness" or name == "deaf"
+    end,
+  },
+  {
     key = "blind",
     matches = function(name, gives)
       return gives == "blindness" or name == "blind" or
@@ -459,9 +466,13 @@ local function collect_affect_icon_matches()
     return matches
 end
 
-local function affect_duration_alpha(duration)
+local function affect_duration_alpha(duration, key)
     if not duration then
       return 0
+    end
+    -- Even a one-round burst of ringing should be easy to spot.
+    if key == "deaf" then
+      return 125 + math.floor(perceptual_icon_alpha(duration, 3) * 130 / 255)
     end
     return perceptual_icon_alpha(math.min(duration, 20), 20)
 end
@@ -933,6 +944,18 @@ local PORTRAIT_ICON_SPECS = {
         border = {255,246,180}, radius = 1}},
     },
   },
+  deaf = {
+    root = "DeafIcon",
+    tooltip = "Deafened. You can't hear speech, songs or nearby sounds.",
+    parts = {
+      {"Ear", 3, 1, 10, 10, {fill = {255,205,137}, radius = 5}},
+      {"Lobe", 3, 6, 7, 8, {fill = {255,205,137}, radius = 3}},
+      {"Hollow", 5, 3, 6, 6, {fill = {67,40,39}, radius = 3}},
+      {"Canal", 5, 6, 3, 6, {fill = {67,40,39}, radius = 2}},
+      {"Fold", 6, 5, 3, 3, {fill = {255,205,137}, radius = 1}},
+      {"Notch", 2, 7, 4, 2, {fill = {12,9,14}, radius = 1}},
+    },
+  },
   blind = {
     root = "BlindIcon",
     tooltip = "Blind: you cannot see normally.",
@@ -948,11 +971,21 @@ local PORTRAIT_ICON_SPECS = {
   },
 }
 
+-- A narrow slash leaves the curl of the ear visible at 19 pixels.
+for i = 1, 11, 2 do
+    table.insert(PORTRAIT_ICON_SPECS.deaf.parts,
+      {"Rim" .. i, i, i + 1, 3, 2, {fill = {42,15,26}, radius = 1}})
+end
+for i = 1, 12 do
+    table.insert(PORTRAIT_ICON_SPECS.deaf.parts,
+      {"Slash" .. i, i, i, 2, 2, {fill = {255,72,80}, radius = 1}})
+end
+
 local PORTRAIT_ICON_BUILD_ORDER = {
   "drunk", "poison", "hold", "curse", "slow", "confusion", "dazed",
   "no_recall", "swallowed", "plague", "dot", "prone", "eye_trauma",
   "head_trauma", "arm_trauma", "leg_trauma", "heart_trauma",
-  "tail_trauma", "torso_trauma", "faerie_fire", "sleep", "charm", "blind",
+  "tail_trauma", "torso_trauma", "faerie_fire", "sleep", "charm", "blind", "deaf",
 }
 
 local function render_portrait_condition_icon(key, alpha, defer_layout)
@@ -982,7 +1015,7 @@ end
 local function update_single_affect_icon(key, alpha, defer_layout)
     if alpha == nil then
       local match = collect_affect_icon_matches()[key]
-      alpha = affect_duration_alpha(match and match.duration)
+      alpha = affect_duration_alpha(match and match.duration, key)
     end
     render_portrait_condition_icon(key, alpha, defer_layout)
 end
@@ -1017,7 +1050,7 @@ function DD_GUI.update_affect_icons()
 
     for _, match in ipairs(active) do
       render_portrait_condition_icon(match.key,
-        affect_duration_alpha(match.duration), true)
+        affect_duration_alpha(match.duration, match.key), true)
     end
     DD_GUI.layout_portrait_condition_icons()
 end
