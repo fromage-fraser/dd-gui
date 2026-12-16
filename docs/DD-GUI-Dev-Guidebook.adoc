@@ -66,6 +66,8 @@ An inspection is an overlay, not a change of target. For example, after DD4 reso
 
 Looking at a visible NPC previews its name and a snapshot of that individual's HP, without its level. An unknown mob portrait may fall back to the default; an object without art gets no placeholder. A missing room extra leaves the room view alone. Looking at a player or listing the room is not a mob inspection. To add art without changing Lua, see <<asset-names>>.
 
+With autocoin enabled and autoloot off, DD4 looks inside the corpse or remains after a kill. This sends the same inspection event as a manual look. The item vnum identifies a shared container, not the defeated mob. `Art:inspect` in `Inspection.lua` ignores NPC corpse (10) and remains (571) item events before starting any preview or requesting art. This leaves the normal defeat fade and loot text intact, even if the generic art is cached. The check does not apply to mob or room vnums.
+
 === Character sheet, gauges and portrait tiles
 
 The footer shows HITS, MANA, XP and MOVES. Fills are bounded and brighten as the resource fills; hovering shows the current and maximum values. Repaint the numeric gauge without rebuilding the portrait and text when only vitals change.

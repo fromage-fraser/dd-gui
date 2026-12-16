@@ -328,4 +328,33 @@ assert(not art.health.hidden and art.health.hp==100 and art.health.text=="HITS")
 assert(printed=="Name: The guard" and DD_GUI.enemy_panel_mode=="combat")
 while art.timer do fire(art.timer) end
 assert(art.health.hidden and art.caption.hidden and art.canvas.hidden and DD_GUI.enemy_panel_mode=="combat")
+
+-- DD4's autocoin look-in event can race the combat-to-room fade. Even a
+-- cached portrait for the shared corpse must not cover the dying mob.
+dofile("src/scripts/DD/EnemyConsole.lua")
+Geyser.Label, EnemyFadeLayer = {}, layer()
+local replaced = false
+DD_GUI.start_enemy_defeat_transition(function() replaced = DD_GUI.enemy_defeat_alpha == 255 end)
+assert(DD_GUI.enemy_defeat_phase == "fade_out")
+art:index(art.catalog, "items/10_a_corpse.png", 400)
+disk[ms_path .. "/items/10_a_corpse.png"] = 400
+art:index(art.catalog, "items/571_remains.png", 500)
+local fade_timer = next_id
+gmcp.Char = {}
+for _, id in ipairs({10, "571"}) do
+  gmcp.Char.Inspection = {owner="item", vnum=id, detail=""}
+  handlers["gmcp.Char.Inspection"]()
+  assert(not art.request and not art.displayed and not art.wanted and next_id == fade_timer)
+end
+while DD_GUI.enemy_defeat_active do fire(next_id) end
+assert(replaced and EnemyFadeLayer.hidden and DD_GUI.enemy_panel_mode == "travel")
+
+-- The same number in a different namespace is still a valid inspection.
+art:inspect({owner="mob", vnum=10, name="a guard", hp=7, maxhp=20})
+assert(art.displayed and art.fields.mob)
+art:stop()
+art:index(art.catalog, "items/916_a_lute.png", 287928)
+art:inspect({owner="item", vnum=916})
+assert(art.displayed == lute)
+art:stop()
 print("Media Files checks passed")
