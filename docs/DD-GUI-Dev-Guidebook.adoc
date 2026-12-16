@@ -88,7 +88,9 @@ The icon definitions cover poison/nausea, hold, curse, slow, confusion, dazed, n
 
 The crossed-out ear follows physical deafness. `CharsheetConsole.lua` matches `deafness` or `deaf` in either `name` or `gives` in `gmcp.Char.Affect`. Muting a chat channel leaves the icon alone. The server sends `unit` set to `rounds` for brief hearing loss. `UpdateFunctions/update_affects.lua` shows those durations in combat rounds and keeps the usual hours for the spell. The next affect list clears the icon when hearing returns.
 
-DD4 handles the sound mix separately. It sends the player's existing tracks at 8% of their normal volume and plays `sfx/condition/tinnitus/deafness.1.mp3` on the `dd.condition.tinnitus` key through `Client.Media.Play`. Mudlet handles playback. Starting a second sound from the icon would double the ringing. Publish the MP3 under `custom/audio/` with its full relative path. For local tests a cached copy belongs under the profile's `media/` directory with that same relative path. Try `sconfig -tinnitus` while deaf. The game stays quiet and the ear icon stays visible. When hearing returns, the server stops the ringing and restores the mix using the current sliders.
+DD4 sends the player's existing tracks at 8% of their normal volume and plays `sfx/condition/tinnitus/deafness.2.mp3` on the `dd.condition.tinnitus` key through `Client.Media.Play`. The recording lasts 210 seconds so the spell can run its course without a gap every five seconds. DD4 extends the same track's `finish` position every three seconds while the player is deaf. That lets the ringing stop on its own if the connection drops. Starting another sound from the icon would double the ringing.
+
+Publish the MP3 under `custom/audio/` with its full relative path. For local tests a cached copy belongs under the profile's `media/` directory with that same relative path. Try `sconfig -tinnitus` while deaf. The game stays quiet and the ear icon stays visible. When hearing returns, the server stops the ringing and restores the mix using the current sliders.
 
 === Inventory, quests and Comms
 
@@ -190,6 +192,8 @@ Use `getMudletHomeDir()` to find the *active profile*, not the Mudlet installati
 |===
 
 The keypad mirrors the compass: top row `7/8/9` = equipment/north/up, middle `4/5/6` = west/look/east, bottom `1/2/3` = scan/south/down. Keypad arrows move horizontally; PgUp/PgDn move up/down, Clear looks and Insert scans. Keypad Home and End cover Num Lock off for equipment and scan. Both click and key paths highlight the pressed cell. `Ctrl+Shift+Alt+C` clears the main text window. Check the link:../src/keys/DD_GUI/keys.json[key definitions] when changing either path.
+
+Players can look up these controls with `help gui`, `help 'DD GUI'` or `help 'DD_GUI'`. All three open the same entry in DD4's `server/area/helpfile.are`. When you change a command or shortcut, update that entry along with this list.
 
 [[release]]
 == Testing and releasing
