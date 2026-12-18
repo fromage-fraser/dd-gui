@@ -30,7 +30,7 @@ A useful manual check for this example: open All, Yell and Shout in turn, drag t
 |link:../src/aliases/DD[aliases], link:../src/triggers/DD[triggers], link:../src/keys/DD_GUI[keys], link:../src/timers/DD_GUI[timers] |Mudlet entry points. The JSON describes the pattern, binding or schedule; the adjacent Lua implements it. Mapping triggers and aliases have their own subdirectories.
 |link:../src/resources[resources/] |Files shipped inside the package, including frame artwork and the starter map. Downloadable media is a separate collection; see <<media>>.
 |link:../tests[tests/] |Standalone Lua regression scripts with Mudlet API stubs.
-|link:../scripts/build-and-upload.ps1[build-and-upload.ps1] |Maintainer build *and production upload*, not a test or preview command.
+|link:../scripts/build-and-upload.ps1[build-and-upload.ps1] |Builds and publishes the GUI. Use `-CheckOnly` to check an existing local build offline.
 |===
 
 [[lifecycle]]
@@ -215,14 +215,24 @@ The first checks tab geometry after switching and resizing; the second checks co
 
 . Work on a branch from upstream `main`. Update both `mfile` and `DD_GUI.package_version` in `folder.lua` for the new release. Run the relevant tests.
 . On the maintainer machine, install Java and follow the https://github.com/demonnic/muddler/wiki/Installation#basic-installation[Muddler setup] so `muddle` is on PATH. The helper also needs PowerShell, `curl.exe` and the locally provisioned, ignored `.dd-gui-ftp.netrc`. Never print or commit that file. Contributors without credentials can run the tests and submit source for maintainer publication.
-. When ready to publish, run the following *from the repository root*. It rebuilds and uploads *both* files, `build/DD_GUI.mpackage` and `build/DD_GUI.xml`, to the production GUI directory. It is not a dry run.
+. When ready to publish, run the following *from the repository root*. It builds and publishes `DD_GUI.mpackage` and `DD_GUI.xml`, checks both public downloads and finally publishes `DD_GUI.version`. This is a live release.
 +
 [source,powershell]
 ----
 ./scripts/build-and-upload.ps1
 ----
 
-. Commit and push the change, open and merge the PR to the upstream default branch, and update the local checkout to the merged state. In a test profile use `reinstallgui` followed by `ddguiversion` to verify the published package. GUI publication does not require a DD4 server restart.
+. Commit and push the change, open and merge the PR to the upstream default branch, and update the local checkout to the merged state. Connect a fresh Mudlet profile and an older one. Both should show the published version when you type `ddguiversion`. Reconnect to check that a current profile keeps its installed copy. Leave `reinstallgui` for manual repairs so it won't mask an automatic update problem.
+
+=== How DD4 knows a release is ready
+
+Mudlet compares the version DD4 announces with the one it saved last time. *Any change* can cause a reinstall. Give each new package a new three-part numeric version, such as `0.0.157`. Keep it within 31 characters and leave the filename alone.
+
+The publisher checks `mfile`, the Lua runtime version, the archive's `config.lua` and the XML inside and outside the archive. Each file uploads under a temporary name. After the public package and XML match the local SHA-256 hashes, the publisher replaces `DD_GUI.version`. If either check fails, fix the mismatch before retrying. `-CheckOnly` checks the existing build offline. `-SkipBuild` publishes the existing build to production.
+
+On connection, `OfferMudletGUI()` in DD4's `server/src/protocol.c` reads that tiny file directly from the web directory. It sends Mudlet one `Client.GUI` offer over GMCP. Older clients get the ATCP form only if they accepted ATCP and declined GMCP. A missing or malformed version leaves the installed package alone. There's no network request in the game loop and no MUD restart for a GUI release.
+
+For local DD4 testing, copy the published `DD_GUI.version` to `dd4/server/DD_GUI.version` beside the area directory. That file is ignored by Git. The publisher refreshes it if it already exists in a sibling `dd4` checkout. To opt out of updates in Mudlet, turn off the server package installation option in General preferences.
 
 [[troubleshoot]]
 == Troubleshooting by symptom
