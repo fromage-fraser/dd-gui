@@ -109,7 +109,17 @@ link:../src/scripts/DD/GoldBoxTheme.lua[GoldBoxTheme.lua] owns the shared palett
 [[mapper]]
 == Mapper, doors and navigation
 
-DD_GUI drives Mudlet's native map itself. Do not install `generic_mapper` or depend on functions it leaves behind. link:../src/scripts/DD/InitialiseMapper.lua[InitialiseMapper.lua] chooses the profile's saved map first, a legacy package-local map second (migrating it), then the bundled Mud School map. It guards against loading the same native map repeatedly in one session. link:../src/scripts/DD/GMCPMapper.lua[GMCPMapper.lua] learns and updates rooms; link:../src/scripts/DD/CompassExits.lua[CompassExits.lua] resolves door state for both the mapper and the compass.
+DD_GUI runs Mudlet's native mapper. Leave `generic_mapper` uninstalled. link:../src/scripts/DD/InitialiseMapper.lua[InitialiseMapper.lua] keeps an active session in memory. On startup it checks the profile save, then old saves under `DD_GUI/maps` and `DD_GUI_Content/maps`. A new profile reads the starter directly from the package so an old cached copy won't take precedence. link:../src/scripts/DD/GMCPMapper.lua[GMCPMapper.lua] learns and updates rooms. link:../src/scripts/DD/CompassExits.lua[CompassExits.lua] resolves door state for both the mapper and compass.
+
+=== The Mud School starter
+
+link:../src/resources/maps/mud_school.dat[The native map] uses the 37 vnums in DD4's `server/area/school.are`. There is no 3727. From 3700 you can plan a route to the Loremaster at 3726 before taking your first step. The route still requires you to get through the school, including the locked door at 3722. The stair down from 3725 stays a stub until the temple at 3001 is known.
+
+link:../src/scripts/DD/MudSchool.lua[MudSchool.lua] holds the layout, one-way links, three `enter portal` commands and starting door states. When the area changes, check the room exits, the directional D resets and the portal destinations in the object records. Update the Lua table, then use an empty disposable Mudlet profile with the updated script loaded. Build the resource with `lua DD_GUI.build_mud_school("C:/Games/dd-gui/src/resources/maps/mud_school.dat")`, adjusting the checkout path as needed. Verify that visiting every room still leaves exactly 37 and that the mapper learns Midgaard in both directions.
+
+*Existing maps.* The upgrade looks for the old starter in Mud School. It leaves unrelated maps and deliberately cleared areas alone. Before changing an old map it saves `dragons_domain_mapper.before-school.dat` beside the profile save, using a numbered suffix if needed. It only retires the full group of original low-numbered rooms when the original layout, links and room checks match. If the old group looks edited or has outside links, it stays. The updater fills missing vnums and links without moving existing rooms or replacing existing exits. It records completion on the map.
+
+*Recovery.* If loading or backing up fails, automatic map saving pauses for that session. Close Mudlet and keep a copy of the current file. To restore the backup, copy it to `dragons_domain_mapper.dat` in that profile before restarting. The restored map will be checked again at startup.
 
 === What gets mapped
 
@@ -198,16 +208,18 @@ Players can look up these controls with `help gui`, `help 'DD GUI'` or `help 'DD
 [[release]]
 == Testing and releasing
 
-Run the three scripts from the checkout root with Lua 5.1. No FTP, running server or live profile is needed:
+Run these scripts from the checkout root with Lua 5.1. They work offline and leave your Mudlet profiles alone.
 
 [source,shell]
 ----
 lua tests/comms-layout.lua
 lua tests/inventory-names.lua
 lua tests/media-files.lua
+lua tests/deafness.lua
+lua tests/mud-school.lua
 ----
 
-The first checks tab geometry after switching and resizing; the second checks compact inventory names with colour fragments and tags; the third exercises the media queue, paths, Files progress and inspection behaviour with stubbed downloads and timers. For interactive checks, exercise the change in a test profile at two panel sizes and after reconnect. For GMCP changes, try an absent field or a legacy shape as well as a full snapshot. For persistence changes, confirm a reinstall preserves the map, cache and history.
+The tests cover chat layout, compact inventory names, media downloads, deafness, and Mud School routes and save protection. For interactive checks, exercise the change in a test profile at two panel sizes and after reconnect. For GMCP changes, try an absent field or a legacy shape as well as a full snapshot. For persistence changes, confirm a reinstall preserves the map, cache and history.
 
 *For a documentation-only PR*, check links, render the AsciiDoc and review the diff. Do not bump the package version, run the release helper, or reinstall a client. The guide uses standard AsciiDoc with no include files, extensions or network dependency to read. To preview with Asciidoctor installed, use `asciidoctor -o /path/to/preview.html docs/DD-GUI-Dev-Guidebook.adoc` with an output path outside the checkout.
 
