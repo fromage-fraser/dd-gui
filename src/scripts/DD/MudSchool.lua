@@ -41,6 +41,12 @@ local rooms = {
         [3737] = {20, -1,  6, -9, "Safety", {portal = 3725}},
 }
 
+-- Only the three routes printed on the starter map are public.
+function DD_GUI.school_portal(from, to)
+        local row = rooms[tonumber(from)]
+        return row and row[6].portal and row[6].portal == tonumber(to)
+end
+
 local directions = {n = "north", s = "south", e = "east", w = "west", u = "up", d = "down"}
 -- The area resets one side of each door. Room.Info takes over on arrival.
 local doors = {

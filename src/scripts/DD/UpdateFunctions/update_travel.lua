@@ -6,7 +6,23 @@ function update_travel()
 
     local vitals = gmcp and gmcp.Char and gmcp.Char.Vitals
     local room = gmcp and gmcp.Room and gmcp.Room.Info
-    if type(vitals) ~= "table" or type(room) ~= "table" then
+    if DD_GUI.room_withheld then
+            -- The travel picture shares a panel with the current opponent.
+            if vitals and tonumber(vitals.position) == 6 and DD_GUI.enemy_panel_mode == "combat" then
+                    return
+            end
+            if DD_GUI.cancel_enemy_defeat_transition then DD_GUI.cancel_enemy_defeat_transition() end
+            if DD_GUI.set_enemy_hitpoints_visible then DD_GUI.set_enemy_hitpoints_visible(false) end
+            DD_GUI.enemy_panel_mode = "paused"
+            if EnemyInfoConsole then EnemyInfoConsole:clear() end
+            if EnemyConsole then EnemyConsole:clear() end
+            if EnemyTPConsoleTop then
+                    EnemyTPConsoleTop:clear()
+                    EnemyTPConsoleTop:hide()
+            end
+            return
+    end
+    if type(vitals) ~= "table" or type(room) ~= "table" or (tonumber(room.vnum) or 0) <= 0 then
             return
     end
 

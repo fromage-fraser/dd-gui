@@ -122,6 +122,7 @@ function DD_GUI.ImageFit:set(widget, parent, path, options)
 
         if widget.setBackgroundImage then
                 widget:setBackgroundImage(path, "border")
+                if widget == EnemyTPConsoleTop then widget:show() end
         end
 
         self:refresh_widget(state)

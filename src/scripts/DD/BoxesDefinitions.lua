@@ -526,6 +526,7 @@ function define_boxes()
           height = "96%"
         }, DD_GUI.MapBox)
         DD_GUI.Mapper:setColor(0, 0, 0, 255)
+        if DD_GUI.room_withheld then DD_GUI.Mapper:hide() end
         
         
         DD_GUI.CharsheetBox = new_info_box({
