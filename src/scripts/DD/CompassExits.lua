@@ -117,7 +117,9 @@ local function normalise_status(value)
         end
 
         local text = tostring(value or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
-        if text == "wall" or text == "blocked" then
+        if text == "sensed" then
+                return 5
+        elseif text == "wall" or text == "blocked" then
                 return 4
         elseif text == "locked" or text == "lock" then
                 return 3
@@ -189,6 +191,7 @@ function DD_GUI.walk_gmcp_exit_details(source, callback)
 end
 
 local function current_room_id()
+        if DD_GUI.room_withheld then return nil end
         -- GMCP is the freshest source during a room transition. The mapper
         -- cache can be one event behind while the room text is still arriving.
         if gmcp and gmcp.Room and type(gmcp.Room.Info) == "table" then
@@ -206,6 +209,14 @@ local function current_room_id()
 end
 
 local function gmcp_exit_statuses(info)
+        if info and type(info) == "table" and info.visibility == "visible" then
+                local result = {}
+                for dir, detail in pairs(type(info.exit_details) == "table" and info.exit_details or {}) do
+                        local short = short_direction(dir)
+                        if short and type(detail) == "table" then result[short] = normalise_status(detail) end
+                end
+                return result, true
+        end
         if type(info) ~= "table" then
                 return {}, false
         end
@@ -368,6 +379,40 @@ local function clear_pending_exit_move()
         DD_GUI.pending_exit_move = nil
 end
 
+-- Room.Visibility has no location. Never manufacture a native room for it.
+function DD_GUI.pause_room_view()
+        DD_GUI.room_withheld = true
+        if gmcp and gmcp.Room then gmcp.Room.Info = nil end
+        clear_pending_exit_move()
+        DD_GUI.exit_status_room = nil
+        if compass and compass.refresh_way_labels then compass.refresh_way_labels() end
+        if DD_GUI.Mapper and DD_GUI.Mapper.hide then DD_GUI.Mapper:hide() end
+        if update_travel then update_travel() end
+end
+
+function DD_GUI.resume_room_view()
+        local info = gmcp and gmcp.Room and gmcp.Room.Info
+        if type(info) ~= "table" or (tonumber(info.vnum) or 0) <= 0 or
+           (info.visibility and info.visibility ~= "visible") then
+                DD_GUI.pause_room_view()
+                return false
+        end
+        gmcp.Room.Visibility = nil
+        if DD_GUI.room_withheld then
+                DD_GUI.room_withheld = false
+                if DD_GUI.Mapper and DD_GUI.Mapper.show then DD_GUI.Mapper:show() end
+                if update_travel then update_travel() end
+        end
+        return true
+end
+
+function DD_GUI.current_way(direction)
+        local info = gmcp and gmcp.Room and gmcp.Room.Info
+        if DD_GUI.room_withheld or not info or info.visibility ~= "visible" then return nil end
+        local value = type(info.exit_details) == "table" and info.exit_details[short_direction(direction)]
+        if type(value) == "table" then return value end
+end
+
 function DD_GUI.note_exit_move(direction, room_id)
         local short = compass_exit_aliases[tostring(direction or ""):lower()]
         local source_room = tonumber(room_id) or current_room_id()
@@ -399,6 +444,11 @@ function DD_GUI.clear_pending_exit_move(current_room)
 end
 
 function DD_GUI.mark_pending_exit_failed(state)
+        local info = gmcp and gmcp.Room and gmcp.Room.Info
+        if DD_GUI.room_withheld or (info and info.visibility == "visible") then
+                clear_pending_exit_move()
+                return false
+        end
         local pending = DD_GUI.pending_exit_move
         local status = normalise_status(state)
         if not pending or not status then
@@ -426,7 +476,7 @@ function DD_GUI.refresh_exit_status_from_gmcp(preserve_text_overrides)
         local statuses, complete = gmcp_exit_statuses(info)
         if complete then
                 local applied = apply_statuses(room_id, statuses, "gmcp", true)
-                if preserve_text_overrides == true then
+                if preserve_text_overrides == true and info.visibility ~= "visible" then
                         apply_text_overrides(room_id)
                 else
                         -- A fresh Room.Info event is newer than the last
@@ -450,6 +500,8 @@ function DD_GUI.refresh_exit_status_from_gmcp(preserve_text_overrides)
 end
 
 function DD_GUI.update_exit_status(exit_text, complete_snapshot)
+        local info = gmcp and gmcp.Room and gmcp.Room.Info
+        if DD_GUI.room_withheld or (info and info.visibility == "visible") then return false end
         local room_id = current_room_id()
         if not room_id then
                 return false
@@ -519,6 +571,12 @@ function DD_GUI.update_exit_status(exit_text, complete_snapshot)
 end
 
 function DD_GUI.get_current_exit_status(direction, preserve_text_overrides)
+        if DD_GUI.room_withheld then return nil end
+        local current = gmcp and gmcp.Room and gmcp.Room.Info
+        if current and current.visibility == "visible" then
+                local detail = DD_GUI.current_way(direction)
+                return detail and normalise_status(detail)
+        end
         local short = short_direction(direction)
         if not short then
                 return nil
@@ -596,9 +654,18 @@ DD_GUI.exit_status_refresh_timer = nil
 
 DD_GUI.exit_status_handlers = {}
 if type(registerAnonymousEventHandler) == "function" then
+        DD_GUI.exit_status_handlers.visibility = registerAnonymousEventHandler(
+                "gmcp.Room.Visibility", function()
+                        if gmcp.Room.Visibility and gmcp.Room.Visibility.visible == false then
+                                DD_GUI.pause_room_view()
+                        end
+                end
+        )
         DD_GUI.exit_status_handlers.room = registerAnonymousEventHandler(
                 "gmcp.Room.Info",
                 function()
+                        if not DD_GUI.resume_room_view() then return end
+                        if compass and compass.refresh_way_labels then compass.refresh_way_labels() end
                         DD_GUI.refresh_exit_status_from_gmcp()
                         schedule_exit_status_refresh(0.05)
                 end
@@ -608,9 +675,7 @@ if type(registerAnonymousEventHandler) == "function" then
         DD_GUI.exit_status_handlers.connection = registerAnonymousEventHandler(
                 "sysConnectionEvent",
                 function()
-                        clear_pending_exit_move()
-                        DD_GUI.refresh_exit_status_from_gmcp()
-                        schedule_exit_status_refresh(0.1)
+                        DD_GUI.pause_room_view()
                 end
         )
 end

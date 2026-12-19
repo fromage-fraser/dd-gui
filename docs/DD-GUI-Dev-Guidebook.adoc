@@ -113,7 +113,7 @@ DD_GUI runs Mudlet's native mapper. Leave `generic_mapper` uninstalled. link:../
 
 === The Mud School starter
 
-link:../src/resources/maps/mud_school.dat[The native map] uses the 37 vnums in DD4's `server/area/school.are`. There is no 3727. From 3700 you can plan a route to the Loremaster at 3726 before taking your first step. The route still requires you to get through the school, including the locked door at 3722. The stair down from 3725 stays a stub until the temple at 3001 is known.
+link:../src/resources/maps/mud_school.dat[The native map] uses the 37 vnums in DD4's `server/area/school.are`. There is no 3727. From 3700 you can plan a route to the Loremaster at 3726 before taking your first step. The route still requires you to get through the school, including the locked door at 3722. The stair down from 3725 starts as a stub. Crossing it with sight can teach you the link to the temple at 3001.
 
 link:../src/scripts/DD/MudSchool.lua[MudSchool.lua] holds the layout, one-way links, three `enter portal` commands and starting door states. When the area changes, check the room exits, the directional D resets and the portal destinations in the object records. Update the Lua table, then use an empty disposable Mudlet profile with the updated script loaded. Build the resource with `lua DD_GUI.build_mud_school("C:/Games/dd-gui/src/resources/maps/mud_school.dat")`, adjusting the checkout path as needed. Verify that visiting every room still leaves exactly 37 and that the mapper learns Midgaard in both directions.
 
@@ -129,13 +129,24 @@ Directional arrivals can repair the previous outbound link to a newly discovered
 
 Map symbols are compact hints: `!` danger, `Q` questmaster, `B` bank, `T` trainer, `H` healer, `$` shop, `A` arena, `V` vault, `C` crafting and `S` safe. Remove a GUI-owned symbol when its condition disappears; preserve a user's symbol. A mapped quest destination can also receive a gold highlight.
 
+=== What your character can see
+
+Starting with DD_GUI 0.0.158, check the `visibility` field before using the legacy rules. On a filtered `Room.Info` it reads `visible`. The current `exit_details` is the whole answer for that character. Don't fill gaps from text, `getDoors`, another packet, an old map or the legacy `exits`. A missing destination is normal. An empty list leaves previous maps intact, including rooms the GUI created.
+
+* A visible direction can have a state without a `to` or `cost`. Keep a stub if there's no existing link. An observed `walk` or `climb` with an explicit source and direction can teach that one link even without a published layout.
+* The compass follows AUTOEXIT. `?UP` is a temporary hint, `!UP` a wall, `(UP)` a closed door and `[UP]` a locked one. An `unstable` direction can change on reset. Neither belongs in the saved map. The compass may try a direction manually. It won't guess a door command. Walls block automatic travel. A `fly` hint permits a deliberate attempt from the compass.
+* `gmcp.Room.Visibility` with `visible` set to false pauses tracking. `CompassExits.lua` clears the current snapshot, hides the mapper and cancels pending clicks. `GMCPMapper.lua` stops the route. `update_travel.lua` hides the room picture but keeps the combat panel available. The next valid `Room.Info` restores tracking. Never create a placeholder room at zero.
+* Click a mapped destination to walk there. DD4 checks each step, even with `ddmap fast` selected. The only automatic portal commands are the three printed on the Mud School map. If a destination is unconfirmed, the route stops. You can still try the direction yourself.
+
 === From a closed door to a keypress
 
-. On `gmcp.Room.Info`, normalize the snapshot by room and direction, including nested GMCP objects. Rich `exit_details` provides state. A scalar in the legacy `exits` map is a *destination vnum*, never a door code. An empty rich snapshot with no listed exits clears stale state; empty rich details alongside legacy destinations must still allow text/native fallback.
-. The link:../src/triggers/DD/Mapping[mapping triggers] also read the room's exits line: plain directions are open, parentheses indicate closed, square brackets indicate locked. An explicit marker survives the click-time refresh until fresh room data supersedes it. Native doors are a fallback per direction; the GUI cache also covers up/down where native drawing is limited.
-. Both mouse and keyboard actions reach link:../src/scripts/DD/compass.resize.lua[the compass movement routine]. It checks the *current* room at press time. For east, open or unknown sends `east`; closed sends `open east`, then `east`; locked sends `unlock east`, `open east`, then `east`. A wall sends nothing. Failed movement feedback corrects the pending direction for the next attempt. Native door codes are 0 (no marker), 1 (open), 2 (closed) and 3 (locked); 4 is the GUI's wall state, not a native locked door.
+. Both the mouse and keypad use link:../src/scripts/DD/compass.resize.lua[the compass]. Open or unknown sends `east`. Closed adds `open east` first. Locked adds `unlock east` before that. Check the same room and exit again before each delayed command.
+. Native door codes are 0 for no marker, 1 for open, 2 for closed and 3 for locked. The GUI also recognises 4 for a wall and 5 for a temporary hint. Keep those last two out of the native door table.
+. On older servers only, merge rich state with `exits`, where a scalar is a destination vnum. link:../src/triggers/DD/Mapping[Mapping triggers] recognise `(closed)` and `[locked]`. Text and native doors can fill gaps. Empty rich details alongside legacy destinations still allow this fallback. Fast mode can send the full route on these servers.
 
-Clicking a reachable room starts a speedwalk. Safe mode waits for each expected room transition and stops on failure or divergence. Fast mode sends the route without that confirmation. The context menu also supports centring, avoidance and area reset. Reset acts on one selected area only, asks for confirmation and expires; use the dialog, the console link or `ddmap reset` to confirm a *pending* request. Test resets on a copy, not on a player's only map.
+Run `lua tests/room-visibility.lua` and `lua tests/mud-school.lua` from the checkout root with Lua 5.1. Both use disposable maps in memory.
+
+The context menu also supports centring, avoidance and area reset. Reset acts on one selected area only, asks for confirmation and expires; use the dialog, the console link or `ddmap reset` to confirm a *pending* request. Test resets on a copy, not on a player's only map.
 
 [[media]]
 == Media, previews and the Files tab
@@ -195,7 +206,7 @@ Use `getMudletHomeDir()` to find the *active profile*, not the Mudlet installati
 | `resetgui` |Restore default geometry. Does not reset the map.
 | `ddmap on`, `ddmap off` |Enable or disable the DD_GUI mapper.
 | `ddmap info`, `ddmap room`, `ddmap audit` |Show the current room's persisted metadata, or audit the map for overlaps, unnamed rooms and dangling exits without changing it.
-| `ddmap fit`, `ddmap safe`, `ddmap fast` |Refit the current area, or choose confirmed/immediate speedwalking.
+| `ddmap fit`, `ddmap safe`, `ddmap fast` |Refit the current area or choose a speedwalk preference. DD4 still confirms each step.
 | `ddmap reset`, `ddmap cancel` |Confirm or cancel an already requested area reset. These are not layout commands.
 | `ddmap cleanup`, `ignores` |Remove the conflicting generic mapper; the legacy ignore-pattern alias is unnecessary for GMCP mapping.
 | `ugui`, `reinstallgui` |Uninstall, or stage and reinstall the published GUI. Mudlet's package manager also supports manual removal.

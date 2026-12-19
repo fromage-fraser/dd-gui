@@ -60,7 +60,12 @@ elseif target == "safe" then
 elseif target == "fast" then
   map.configs = map.configs or {}
   map.configs.dd_safe_speedwalk = false
-  cecho("<yellow>Mapper speedwalk safety is OFF; routes send without room confirmation.<reset>\n")
+  local info = gmcp and gmcp.Room and gmcp.Room.Info
+  if DD_GUI.room_withheld or (info and info.visibility == "visible") then
+    cecho("<yellow>Fast travel requested. DD4 still checks every step on this connection.<reset>\n")
+  else
+    cecho("<yellow>Fast travel is on. Routes send without room confirmation.<reset>\n")
+  end
 elseif target == "reset" then
   if DD_GUI and DD_GUI.mapper_confirm_pending_area_reset then
     DD_GUI.mapper_confirm_pending_area_reset()
