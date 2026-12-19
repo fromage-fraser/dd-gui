@@ -244,6 +244,7 @@ function build_compass()
   local theme = DD_GUI.Theme
 
   function compass.door_status(name)
+    if DD_GUI.room_withheld then return nil end
     local direction = compass.door_directions[name]
     if not direction then
       return nil
@@ -291,6 +292,35 @@ function build_compass()
 
   function compass.send_movement(name, command)
     local status = compass.door_status(name)
+    local info = gmcp and gmcp.Room and gmcp.Room.Info
+    if DD_GUI.room_withheld or (info and info.visibility == "visible") then
+      local way = DD_GUI.current_way and DD_GUI.current_way(name)
+      -- A deliberate click may try a direction. Never guess a hidden door.
+      if way and way.state == "wall" and not way.fly then return end
+      if DD_GUI.clear_pending_exit_move then DD_GUI.clear_pending_exit_move() end
+      if not way or way.temporary or way.unstable or (status ~= 2 and status ~= 3) then
+        send(command)
+        return
+      end
+
+      DD_GUI.note_exit_move(name)
+      local pending = DD_GUI.pending_exit_move
+      local function still_here()
+        local current = gmcp.Room.Info
+        local now = DD_GUI.current_way(name)
+        return pending and DD_GUI.pending_exit_move == pending and current and
+          current.vnum == info.vnum and now and not now.temporary and not now.unstable and
+          now.state ~= "wall" and now.to == way.to
+      end
+      if status == 3 then send("unlock " .. command) end
+      tempTimer(status == 3 and 0.2 or 0, function()
+        if still_here() then send("open " .. command) end
+      end)
+      tempTimer(status == 3 and 0.4 or 0.2, function()
+        if still_here() then send(command) end
+      end)
+      return
+    end
     if status == 4 then
       return
     elseif status == 3 then
@@ -327,18 +357,36 @@ function build_compass()
     end
   end
 
+  -- Match AUTOEXIT without adding a temporary way to the player's map.
+  function compass.way_label(name)
+    local label = compass.labels[name]
+    local way = DD_GUI.current_way and DD_GUI.current_way(name)
+    if not way then return label end
+    if way.temporary then return "?" .. label end
+    if way.state == "wall" then return "!" .. label end
+    if way.state == "closed" then return "(" .. label .. ")" end
+    if way.state == "locked" then return "[" .. label .. "]" end
+    return label
+  end
+
+  function compass.refresh_way_labels()
+    for name in pairs(compass.door_directions) do
+      compass[name]:echo(compass.way_label(name), "white", "c")
+    end
+  end
+
   function compass.onEnter(name)
     compass[name]:setStyleSheet(theme and
       theme:compass_cell_css(true, false) or
       [[background-color: black; color: white; border: 2px solid white;]])
-    compass[name]:echo(compass.labels[name], "white", "c")
+    compass[name]:echo(compass.way_label(name), "white", "c")
   end
 
   function compass.onLeave(name)
     compass[name]:setStyleSheet(theme and
       theme:compass_cell_css(false, false) or
       [[background-color: black; color: white; border: 1px solid grey;]])
-    compass[name]:echo(compass.labels[name], "white", "c")
+    compass[name]:echo(compass.way_label(name), "white", "c")
   end
 
   function compass.activate(name)
