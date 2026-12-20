@@ -125,6 +125,9 @@ function DD_GUI.MapTravel.new(opts)
     if session and session.view and not session.view:canWalk(n,d,to) then return false end
     if current and d~=portal and live().visibility=="visible" then
       local way = DD_GUI.current_way(d)
+      if stable(way) and not tonumber(way.to) then
+        return false,"DD4 hasn't confirmed where "..names[d].." leads. Walk that way first."
+      end
       if not stable(way) or tonumber(way.to)~=to then return false end
     end
     return true
@@ -233,8 +236,18 @@ function DD_GUI.MapTravel.new(opts)
     return issue(p,"move")
   end
 
+  local function fighting()
+    local vitals = gmcp and gmcp.Char and gmcp.Char.Vitals
+    return vitals and tonumber(vitals.position)==6
+  end
+
+  function self:vitals()
+    if fighting() and (state.route or self.pending) then self:stop("Combat interrupted your walk.") end
+  end
+
   function self:start(target)
     self:stop()
+    if fighting() then opts.say("Finish fighting before starting a walk.",true) return false end
     local n,goal = ready(),tonumber(target)
     if not n or not roomExists(n) then return false end
     if not goal or not roomExists(goal) then opts.say("That room is not mapped.",true) return false end
@@ -242,7 +255,7 @@ function DD_GUI.MapTravel.new(opts)
     if avoided(goal) then opts.say(avoidMessage(goal),true) return false end
     local actions,reason = plan(n,goal)
     if not actions then
-      opts.say(reason or "No confirmed route to room "..goal..".",true)
+      opts.say(reason or "No confirmed route to room "..goal..". Walk the missing direction first.",true)
       return false
     end
     -- Keep the explicit fast preference for legacy connections only.
@@ -306,6 +319,7 @@ function DD_GUI.MapTravel.new(opts)
   end
 
   function self:room(raw)
+    self:vitals()
     local p,route = self.pending,state.route
     if not p then return end
     local n = ready()

@@ -1,3 +1,42 @@
+-- Use the same braided sides and square joints as the rest of DD-GUI.
+local trim, parent = {}, nil
+function DD_GUI.camp_frame(visible, x, y, w, h)
+    if not visible or parent ~= EnemyConsole then
+        for _,label in ipairs(trim) do label:hide() end
+    end
+    if not visible or not x or not Geyser or not Geyser.Label then return end
+    if parent ~= EnemyConsole then trim,parent = {},EnemyConsole end
+    local function part(i, image, left, top, width, height)
+        local label = trim[i]
+        if not label then
+            label = Geyser.Label:new({name="DD_GUI.CampBorder"..i,x=0,y=0,width=1,height=1},parent)
+            label:setStyleSheet("background-color: transparent; border: none;")
+            local file = DD_GUI.asset_path("frame/"..image..".png")
+            if i<=4 and label.setTiledBackgroundImage then label:setTiledBackgroundImage(file)
+            else label:setBackgroundImage(file,"border") end
+            if DD_GUI.set_widget_clickthrough then DD_GUI.set_widget_clickthrough(label,true) end
+            trim[i] = label
+        end
+        label:move(math.floor(left+0.5),math.floor(top+0.5))
+        label:resize(math.max(1,math.floor(width+0.5)),math.max(1,math.floor(height+0.5)))
+        label:show()
+        label:raise()
+    end
+    part(1,"horizontal",x,y,w,10)
+    part(2,"horizontal",x,y+h-10,w,10)
+    part(3,"vertical",x,y,10,h)
+    part(4,"vertical",x+w-10,y,10,h)
+    part(5,"node",x,y,14,14)
+    part(6,"node",x+w-14,y,14,14)
+    part(7,"node",x,y+h-14,14,14)
+    part(8,"node",x+w-14,y+h-14,14,14)
+end
+
+local function leaveCamp()
+    DD_GUI.camp_visible = nil
+    DD_GUI.camp_frame(false)
+end
+
 function update_travel()
 
     local asset_path = DD_GUI.asset_path or function(relative_path)
@@ -13,6 +52,10 @@ function update_travel()
             end
             if DD_GUI.cancel_enemy_defeat_transition then DD_GUI.cancel_enemy_defeat_transition() end
             if DD_GUI.set_enemy_hitpoints_visible then DD_GUI.set_enemy_hitpoints_visible(false) end
+            if DD_GUI.camping and DD_GUI.camp_visible and DD_GUI.enemy_panel_mode=="camp" then
+                if DD_GUI.RoomFade then DD_GUI.RoomFade:reveal("travel") end
+                return
+            end
             DD_GUI.enemy_panel_mode = "paused"
             local function hide()
                     if DD_GUI.enemy_panel_mode ~= "paused" then return end
@@ -20,7 +63,18 @@ function update_travel()
                     if EnemyConsole then EnemyConsole:clear() end
                     if EnemyTPConsoleTop then
                             EnemyTPConsoleTop:clear()
-                            EnemyTPConsoleTop:hide()
+                            if DD_GUI.room_withheld and DD_GUI.camping and DD_GUI.ImageFit then
+                                DD_GUI.enemy_panel_mode = "camp"
+                                DD_GUI.camp_visible = true
+                                DD_GUI.ImageFit:set(EnemyTPConsoleTop,EnemyConsole,
+                                    asset_path("environments/campfire.png"),
+                                    {fallback={width=1713,height=918}, frame=EnemyImageFrame,
+                                     align_x="center", stretch=false, inset=14})
+                                if DD_GUI.RoomFade then DD_GUI.RoomFade:reveal("travel") end
+                            else
+                                leaveCamp()
+                                EnemyTPConsoleTop:hide()
+                            end
                     end
             end
             if DD_GUI.RoomFade then DD_GUI.RoomFade:darken("travel", hide) else hide() end
@@ -28,6 +82,16 @@ function update_travel()
     end
     if type(vitals) ~= "table" or type(room) ~= "table" or (tonumber(room.vnum) or 0) <= 0 then
             return
+    end
+
+    if DD_GUI.camp_visible then
+        local function restoreRoom()
+            if DD_GUI.room_withheld or not DD_GUI.camp_visible then return end
+            leaveCamp()
+            update_travel()
+        end
+        if DD_GUI.RoomFade then DD_GUI.RoomFade:darken("travel",restoreRoom) else restoreRoom() end
+        return
     end
 
     if DD_GUI.prioritize_content_queue then

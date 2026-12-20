@@ -52,6 +52,8 @@ function update_enemy()
                 if entering_combat and DD_GUI.cancel_enemy_combat_pulse then
                         DD_GUI.cancel_enemy_combat_pulse()
                 end
+                DD_GUI.camp_visible = nil
+                if DD_GUI.camp_frame then DD_GUI.camp_frame(false) end
                 DD_GUI.enemy_panel_mode = "combat"
                 if DD_GUI.RoomFade then DD_GUI.RoomFade:cancel("travel") end
                 local room = gmcp.Room and gmcp.Room.Info

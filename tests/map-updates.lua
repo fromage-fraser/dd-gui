@@ -209,6 +209,7 @@ local function check()
 end
 if roomExists(w) then
  assert(not getRoomExits(3725).down and not v:canWalk(b,"n",w))
+ assert(getExitStubs1(3725)[1]==10)
  personal()
  assert(cpos(w)=="6,1,-2",cpos(w))
  assert(getRoomUserData(w,"journal")=="after checkpoint")

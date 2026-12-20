@@ -87,7 +87,7 @@ local function retire(blackout)
         -- A new login or a disconnect always detaches it straight away.
         if blackout and session.slot and DD_GUI.RoomFade and DD_GUI.Mapper and DD_GUI.pause_room_view then
                 session.finishBlackout = finishDetach
-                DD_GUI.pause_room_view()
+                DD_GUI.pause_room_view(gmcp.Room and gmcp.Room.Visibility and gmcp.Room.Visibility.camp)
                 return
         end
         return finishDetach()
@@ -127,9 +127,22 @@ end
 
 function session.command(target)
         local v = session.view
-        if not v then return end
+        if not v and not target:match("^showall") then return end
         local k = target:match("^get ([a-z0-9_-]+)$")
-        if target=="refresh" then send("Get")
+        if target=="showall status" or target=="showall" or target=="showall off" then
+                if not session.active or not identity then
+                        cecho("<yellow>Wait for DD4 to open your character map.<reset>\n")
+                elseif target=="showall status" then
+                        echo(identity.mode=="preview" and "Show All is on.\n" or "Show All is off.\n")
+                elseif identity.mode=="test" then
+                        echo("Turn MAPTEST off before using Show All.\n")
+                elseif (target=="showall") == (identity.mode=="preview") then
+                        echo(identity.mode=="preview" and "Show All is already on.\n" or "Show All is already off.\n")
+                else
+                        if DD_GUI.travel then DD_GUI.travel:stop() end
+                        send(target=="showall" and "ShowAll" or "HideAll")
+                end
+        elseif target=="refresh" then send("Get")
         elseif target=="list" then v.listRequested=true send("List")
         elseif k then
                 if v.handles and v.handles[k] then send("Get",nil,v.handles[k])
@@ -179,6 +192,12 @@ local function activate(recovery)
                 return freeze(err)
         end
         session.slot, session.active = slot, true
+        if slot.preview then
+                cecho("<yellow>Show All is on. Only routes you know are walkable. Use ddmap showall off to return.<reset>\n")
+        elseif session.wasPreview then
+                cecho("<yellow>Show All is off. Your character map is back.<reset>\n")
+        end
+        session.wasPreview = slot.preview
         if missed then missed = nil send("Get") end
         DD_GUI.mapper_loaded = true
         if DD_GUI.Mapper and not DD_GUI.room_withheld then
@@ -234,7 +253,7 @@ local function ready()
         if type(r) ~= "table" or r.version ~= 1 or not store.token(r.world) or
            not store.token(r.character) or not store.token(r.session) or
            type(r.temporary) ~= "boolean" or
-           not (r.mode == "player" or (r.mode == "test" and r.temporary)) then
+           not (r.mode == "player" or ((r.mode == "test" or r.mode == "preview") and r.temporary)) then
                 retire()
                 return
         end

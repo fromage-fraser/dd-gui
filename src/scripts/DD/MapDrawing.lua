@@ -111,7 +111,7 @@ local function positions(a,rows,edits,retire)
   end
 end
 
-local function paintRoom(tx,a,k,r,e,replay)
+local function paintRoom(tx,a,k,r,e,replay,adopt)
   local n = r[2]
   local fresh = not roomExists(n)
   if fresh then
@@ -120,6 +120,19 @@ local function paintRoom(tx,a,k,r,e,replay)
     assert(setRoomArea(n,a))
     assert(setRoomUserData(n,tag.."area",k))
     assert(setRoomUserData(n,tag.."generation",tostring(r[3])))
+  end
+  if adopt then
+    local before = getRoomArea(n)
+    change(tx,function()
+      assert(setRoomArea(n,before))
+      clearRoomUserDataItem(n,tag.."area")
+      clearRoomUserDataItem(n,tag.."generation")
+      setRoomUserData(n,tag.."local","1")
+    end)
+    if before~=a then assert(setRoomArea(n,a)) end
+    assert(setRoomUserData(n,tag.."area",k))
+    assert(setRoomUserData(n,tag.."generation",tostring(r[3])))
+    clearRoomUserDataItem(n,tag.."local")
   end
   assert(matches(k,r) and getRoomArea(n)==a,"Unconfirmed room number")
   local function set(get,put,value)
@@ -197,6 +210,14 @@ local function link(tx,n,d,to)
   assert(setExit(n,to or -1,d))
   assert(nativeExit(n,d)==to,"Exit rejected")
   if stub then clearRoomUserDataItem(n,key) end
+  if n==3725 and d=="d" and starter(n) and not to and old then
+    setExitStub(n,d,true)
+    setRoomUserData(n,key,"1")
+    change(tx,function()
+      setExitStub(n,d,false)
+      clearRoomUserDataItem(n,key)
+    end)
+  end
 end
 
 -- Only replace a line if it is still the one we drew. Mudlet keeps
@@ -260,7 +281,15 @@ function drawing.new(slot,session,recovery)
   slot.areas.drawings = slot.areas.drawings or {}
   for k,data in pairs(slot.areas.drawings) do layers[k]=index(data) end
 
+  local function localRoom(n)
+    return roomExists(n) and not view.ids[n] and not owner(n) and
+      getRoomUserData(n,tag.."local")=="1"
+  end
+
   local function usable(k,n,gen)
+    if localRoom(n) and not layers[k] then
+      return getRoomUserData(n,tag.."source")==k and tonumber(getRoomUserData(n,tag.."version"))==gen
+    end
     local r = confirmed[k] and layers[k] and layers[k].rooms[n]
     return r and not view.conflicts[n] and gen==r[3] and matches(k,r)
   end
@@ -272,10 +301,15 @@ function drawing.new(slot,session,recovery)
     end
     if self.conflicts[n] or self.conflicts[to] then return false end
     local k = self.ids[n] or owner(n)
-    if not k then return not self.ids[to] and not owner(to) and directions[d] end
+    if not k then
+      if not directions[d] or not (localRoom(n) or starter(n)) then return false end
+      local target = self.ids[to] or owner(to)
+      return starter(to) or localRoom(to) or
+        (target and confirmed[target] and layers[target].rooms[to] and matches(target,layers[target].rooms[to]))
+    end
     local c = confirmed[k] and layers[k]
     local edge = c and (c.edges[n..d] or c.pending[n..d])
-    return edge and c.rooms[n] and matches(k,c.rooms[n]) and edge[4]==to and
+    return edge and edge[1]=="e" and c.rooms[n] and matches(k,c.rooms[n]) and edge[4]==to and
       usable(edge[6]=="" and k or edge[6],to,edge[5])
   end
 
@@ -327,6 +361,25 @@ function drawing.new(slot,session,recovery)
     end
   end
 
+  -- An area without a drawing can still be the other end of a
+  -- confirmed crossing. Never infer the opposite direction.
+  function view:localRoom(info,hint)
+    local n = info.vnum
+    if type(hint)=="table" and hint.mode=="local" and hint.area and hint.generation then
+      setRoomUserData(n,tag.."source",hint.area)
+      setRoomUserData(n,tag.."version",tostring(hint.generation))
+      crossings({},hint.area)
+    end
+  end
+
+  local function arrival(info)
+    local a = info.arrival
+    if not a or a.kind~="walk" then return end
+    local n,d = tonumber(a.from),a.direction
+    if n and directions[d] and (localRoom(n) or (starter(n) and not view.ids[n]))
+      and not nativeExit(n,d) then link({},n,d,info.vnum) end
+  end
+
   local function refresh()
     if view.timer then return end
     view.timer = tempTimer(0.04,function()
@@ -359,7 +412,7 @@ function drawing.new(slot,session,recovery)
     local old,prior = layers[k],confirmed[k]
     local previous = slot.personal[k] or {}
     local edits = recovered and recovered.edits or copy(previous)
-    local retire,rows,tx = {},{},{cleanup={}}
+    local retire,rows,adopt,tx = {},{},{},{cleanup={}}
     local destructive = false
     if old then
       for _,set in ipairs({old.edges,old.pending}) do
@@ -382,7 +435,11 @@ function drawing.new(slot,session,recovery)
     end
     for n,r in pairs(c.rooms) do
       local id = tostring(n)
-      if not retire[n] and roomExists(n) and (not matches(k,r) or
+      -- A locally learned room can gain its first drawing later. Require
+      -- both parts of the server identity before taking over its layout.
+      adopt[n] = localRoom(n) and getRoomUserData(n,tag.."source")==k and
+                 tonumber(getRoomUserData(n,tag.."version"))==r[3]
+      if not adopt[n] and not retire[n] and roomExists(n) and (not matches(k,r) or
          (not starter(n) and (not old or not old.rooms[n] or not previous[id]))) then
         view.conflicts[n] = k
       elseif not (k=="school" and starter(n)) then
@@ -390,7 +447,18 @@ function drawing.new(slot,session,recovery)
         if not edit or edit.generation~=r[3] then
           edit = {generation=r[3],private={}}
           edits[id] = edit
-          assert(retire[n] or not roomExists(n),"Missing drawing baseline")
+          if adopt[n] then
+            local prior = slot.areas.localEdits and slot.areas.localEdits[id]
+            if prior then
+              edit = copy(prior)
+              edit.generation = r[3]
+              edits[id] = edit
+            end
+            capture(n,edit)
+            edit.notes[tag.."local"] = nil
+          else
+            assert(retire[n] or not roomExists(n),"Missing drawing baseline")
+          end
         elseif not recovered and roomExists(n) then capture(n,edit) end
         if follow==n then edit.private.xyz = nil end
         if not edit.private.name then edit.name = r[8] end
@@ -426,13 +494,18 @@ function drawing.new(slot,session,recovery)
           end
         end
       end
+      -- Mudlet drops incoming links automatically when a room goes away.
+      -- Detach the school's learned stair first so it gets its stub back.
+      local stair = layers.school and layers.school.pending["3725d"]
+      if retire[3001] and stair and stair[4]==3001 and starter(3725) and
+         nativeExit(3725,"d")==3001 then link(tx,3725,"d",nil) end
       for n in pairs(retire) do
         local edit = previous[tostring(n)]
         if edit and edit.label then caption(tx,getRoomArea(n),copy(edit),"") end
         assert(deleteRoom(n))
       end
       for n,r in pairs(rows) do
-        paintRoom(tx,a,k,r,edits[tostring(n)],recovered)
+        paintRoom(tx,a,k,r,edits[tostring(n)],recovered,adopt[n])
       end
       for _,e in pairs(c.edges) do
         local n,d,to = e[2],e[3],e[4]
@@ -487,6 +560,7 @@ function drawing.new(slot,session,recovery)
     for n,r in pairs(c.rooms) do
       view.ids[n] = k
       if rows[n] then view.conflicts[n] = nil end
+      if adopt[n] and slot.areas.localEdits then slot.areas.localEdits[tostring(n)] = nil end
     end
     slot.areas.drawings[k],slot.personal[k] = data,edits
     invalidate(k,c,old)
@@ -534,6 +608,7 @@ function drawing.new(slot,session,recovery)
     elseif e then
       field(e,"name",getRoomName(n))
       field(e,"env",getRoomEnv(n))
+      field(e,"xyz",point(n))
       local weights = getExitWeights(n)
       for d in pairs(directions) do
         local key = "weight."..d
@@ -544,7 +619,7 @@ function drawing.new(slot,session,recovery)
   end
 
   function view:remember(n,e)
-    e.name,e.env = getRoomName(n),getRoomEnv(n)
+    e.name,e.env,e.xyz = getRoomName(n),getRoomEnv(n),point(n)
     e.symbol,e.ink = getRoomChar(n),{getRoomCharColor(n)}
     local weights = getExitWeights(n)
     for d in pairs(directions) do e["weight."..d] = weights[d] or 0 end
@@ -556,15 +631,20 @@ function drawing.new(slot,session,recovery)
     if type(hint)=="table" and hint.mode=="managed" and type(hint.area)=="string" then
       local k = hint.area
       self.names[k] = info.area
-      if starter(n) and k=="school" and hint.generation==1 then return true,true end
+      if starter(n) and k=="school" and hint.generation==1 then arrival(info) return true,true end
       if usable(k,n,hint.generation) then
         local edit = slot.personal[k][tostring(n)]
+        arrival(info)
         session.liveFields(info,edit,field)
         return true,true
       end
     elseif (not hint or (type(hint)=="table" and hint.mode=="local")) and
            not owner(n) and not self.ids[n] then
-      if starter(n) then return true,true end
+      if self.slot.preview and self.localNotice~=info.area then
+        self.localNotice=info.area
+        echo("Show All has no published drawing here. Following explored rooms.\n")
+      end
+      if starter(n) then arrival(info) return true,true end
       if not roomExists(n) or getRoomUserData(n,tag.."local")=="1" then
         return false
       end

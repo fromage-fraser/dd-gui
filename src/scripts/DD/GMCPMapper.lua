@@ -1171,8 +1171,9 @@ function load_dd_mapper()
                 end
 
                 if session and session.view then
+                        session.view:localRoom(info,gmcp.Room.Info.map)
                         for _,way in pairs(info.exits) do
-                                if way.to and roomExists(way.to) and getRoomUserData(way.to,"dd_gui.map.local")~="1" then
+                                if way.to and roomExists(way.to) and session.view.conflicts[way.to] then
                                         way.to = nil
                                 end
                         end
@@ -2042,6 +2043,7 @@ function load_dd_mapper()
         state.handlers.move_fail = registerAnonymousEventHandler("onMoveFail", "map.eventHandler")
         state.handlers.outgoing = registerAnonymousEventHandler("sysDataSendRequest",
                 function(_,text) travel:outgoing(text) end)
+        state.handlers.combat = registerAnonymousEventHandler("gmcp.Char.Vitals",function() travel:vitals() end)
         state.handlers.disconnect = registerAnonymousEventHandler("sysDisconnectionEvent",function() stop_route() end)
         state.handlers.gmcp_off = registerAnonymousEventHandler("sysProtocolDisabled",function(_,p)
                 if tostring(p):lower()=="gmcp" then stop_route() end

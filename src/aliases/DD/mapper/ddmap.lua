@@ -6,6 +6,11 @@ if target == "stop" or target == "off" then
   if target == "stop" then return end
 end
 
+if target:match("^showall") and not (DD_GUI and DD_GUI.map_trial) then
+  echo("Show All needs a server map session. This profile uses the local mapper.\n")
+  return
+end
+
 if DD_GUI and DD_GUI.map_trial then
   local session = DD_GUI.MapSession
   if not session then return end

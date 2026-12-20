@@ -403,7 +403,8 @@ local function clear_pending_exit_move()
 end
 
 -- Room.Visibility has no location. Never manufacture a native room for it.
-function DD_GUI.pause_room_view()
+function DD_GUI.pause_room_view(camp)
+        DD_GUI.camping = camp == true
         last_room, last_details, snapshot = nil, nil, nil
         if DD_GUI.travel then DD_GUI.travel:stop() end
         DD_GUI.room_withheld = true
@@ -430,6 +431,7 @@ function DD_GUI.resume_room_view()
                 DD_GUI.pause_room_view()
                 return false
         end
+        DD_GUI.camping = false
         gmcp.Room.Visibility = nil
         if DD_GUI.room_withheld then
                 DD_GUI.room_withheld = false
@@ -695,7 +697,7 @@ if type(registerAnonymousEventHandler) == "function" then
         DD_GUI.exit_status_handlers.visibility = registerAnonymousEventHandler(
                 "gmcp.Room.Visibility", function()
                         if gmcp.Room.Visibility and gmcp.Room.Visibility.visible == false then
-                                DD_GUI.pause_room_view()
+                                DD_GUI.pause_room_view(gmcp.Room.Visibility.camp)
                         end
                 end
         )

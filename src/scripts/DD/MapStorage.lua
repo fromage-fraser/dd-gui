@@ -95,7 +95,7 @@ end
 function store.open(identity)
         local w, c = identity.world, identity.character
         assert(store.token(w) and store.token(c))
-        local slot = {owner = w .. "/" .. c, personal = {}, areas = {}}
+        local slot = {owner = w .. "/" .. c, personal = {}, areas = {}, preview = identity.mode == "preview"}
         if identity.temporary then return slot end
         slot.path = directory(directory(base() .. "/" .. w) .. "/" .. c)
         local lock = slot.path .. "/writer"
@@ -164,6 +164,16 @@ function store.load(slot, recovery)
                 -- A fresh character starts with only the bundled school.
                 assert(loadMap(DD_GUI.package_path .. "/maps/mud_school.dat"))
                 assert(setMapUserData(key, slot.lock and slot.owner or "temporary"))
+                if slot.lock then
+                        -- One switch per world and character. Package and drawing
+                        -- revisions never reset a character's later discoveries.
+                        assert(roomExists(3700) and roomExists(3726) and not roomExists(3727))
+                        assert(setMapUserData("dd_gui.map.started", "1"))
+                        store.save(slot)
+                        assert(#generations(slot.path)>0, "Starter checkpoint is missing")
+                        store.load(slot)
+                        assert(getMapUserData("dd_gui.map.started") == "1")
+                end
         end
 end
 
