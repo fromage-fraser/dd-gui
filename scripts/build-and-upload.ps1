@@ -44,6 +44,14 @@ function Get-DDGUIBuildVersion {
             throw "Expected DD_GUI.package_version $version in $script."
         }
     }
+    # The Windows Java default can turn one UTF-8 character into two.
+    $package = [xml]::new()
+    $package.Load("$projectRoot/build/DD_GUI.xml")
+    $school = $package.SelectSingleNode("//Script[name='MudSchool']/script")
+    $source = [IO.File]::ReadAllText("$projectRoot/src/scripts/DD/MudSchool.lua")
+    if (!$school -or $school.InnerText.Replace("`r`n", "`n").Trim() -cne $source.Replace("`r`n", "`n").Trim()) {
+        throw "The packaged Mud School script differs from the UTF-8 source."
+    }
     return $version
 }
 
@@ -81,13 +89,16 @@ if (-not (Test-Path -LiteralPath $credentialFile -PathType Leaf)) {
 
 if (-not $SkipBuild) {
     Push-Location $projectRoot
+    $previousOptions = $env:JAVA_TOOL_OPTIONS
     try {
+        $env:JAVA_TOOL_OPTIONS = "$previousOptions -Dfile.encoding=UTF-8".Trim()
         & muddle
         if ($LASTEXITCODE -ne 0) {
             throw "muddle failed with exit code $LASTEXITCODE."
         }
     }
     finally {
+        $env:JAVA_TOOL_OPTIONS = $previousOptions
         Pop-Location
     }
 }

@@ -117,7 +117,7 @@ link:../src/resources/maps/mud_school.dat[The native map] uses the 37 vnums in D
 
 DD Builder writes `school.map` and `school.<digest>.starter.json` from the same reviewed drawing. To repeat the export for an existing publication, run `DDBuilder.ExportVerification.exe --school-starter C:/Games/dd4/server/area/area.lst E:/ddbuilder/exports` from the verification build directory. The JSON contains only public school data. Keep the private runtime maps outside the package.
 
-Run `python scripts/school-starter.py E:/ddbuilder/exports` in this checkout. Add `--check` to verify the generated part of link:../src/scripts/DD/MudSchool.lua[MudSchool.lua] without writing it. The same table supplies the route checks and the native map. Keep the old map recognition data separate.
+Run `python scripts/school-starter.py E:/ddbuilder/exports` in this checkout. Add `--check` to verify the generated part of link:../src/scripts/DD/MudSchool.lua[MudSchool.lua] without writing it. The same table supplies the route checks and the native map. The package builder runs Java with UTF-8 and checks the embedded school script against the source before uploading. This keeps the separator in the Safety portal label readable on Windows. Keep the old map recognition data separate.
 
 Use an empty disposable Mudlet profile with the updated script loaded. Run `lua DD_GUI.build_mud_school("C:/Games/dd-gui/src/resources/maps/mud_school.dat")` and reopen the file. Check 37 rooms, 76 internal directions, 21 door sides, three portal commands, seven landmarks, two portal cues and one down stub at 3725. The stair learns each direction separately. A withdrawn link to 3001 restores the stub. Live door states take precedence over the starter.
 
