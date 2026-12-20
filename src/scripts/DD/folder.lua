@@ -9,7 +9,7 @@ mudlet.mapper_script = true
 
 -- Mudlet builds without getPackageInfo() still need a reliable way to show
 -- the installed GUI version and decide whether bootstrap() may be reused.
-DD_GUI.package_version = "0.0.168"
+DD_GUI.package_version = "0.0.169"
 
 local profile_path = string.gsub(tostring(getMudletHomeDir() or ""), "\\", "/")
 -- Both the launcher and the disposable profile must opt in. Never infer
