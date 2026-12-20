@@ -71,18 +71,30 @@ replay(prefix..role.."-learned")
 local first=openFile(world..role.."-first")
 local rows=openFile(world..role.."-reload")
 assert(not s.view:canWalk(3030,"s",3504))
-if full then replay(prefix..role.."-far") end
-for _,r in ipairs(first) do show(r) end
-assert(s.view:canWalk(3030,"s",3504) and s.view:canWalk(3504,"n",3030))
-for _,goal in ipairs({3504,3505}) do
- selected=goal
- for _,method in ipairs({"menu","double"}) do
-  show(rows[1])
-  menu(method,rows)
-  local steps = goal==3504 and 6 or 7
-  assert(#commands==steps and tonumber(gmcp.Room.Info.vnum)==goal)
-  for _,cmd in ipairs(commands) do assert(cmd=="south") end
-  for i=goal==3504 and 10 or 9,15 do show(first[i]) end
+-- A sweep may contain a private drawing that the pilot has withheld.
+-- Older captures that actually serve both areas still exercise both paths.
+local withheld=full and rows[#rows].map and rows[#rows].map.mode=="excluded"
+if withheld then
+ for _,r in ipairs(first) do show(r) end
+ assert(not s.view:canWalk(3030,"s",3504) and not roomExists(3504))
+ show(rows[1])
+ menu("menu",rows)
+ assert(#commands==0)
+ if role=="mortal" then return "PASS no route into a withheld drawing" end
+else
+ if full then replay(prefix..role.."-far") end
+ for _,r in ipairs(first) do show(r) end
+ assert(s.view:canWalk(3030,"s",3504) and s.view:canWalk(3504,"n",3030))
+ for _,goal in ipairs({3504,3505}) do
+  selected=goal
+  for _,method in ipairs({"menu","double"}) do
+   show(rows[1])
+   menu(method,rows)
+   local steps = goal==3504 and 6 or 7
+   assert(#commands==steps and tonumber(gmcp.Room.Info.vnum)==goal)
+   for _,cmd in ipairs(commands) do assert(cmd=="south") end
+   for i=goal==3504 and 10 or 9,15 do show(first[i]) end
+  end
  end
 end
 if role=="mortal" then return "PASS both Miden'nir destinations" end

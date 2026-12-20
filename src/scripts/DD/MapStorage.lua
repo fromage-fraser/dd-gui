@@ -1,5 +1,4 @@
--- Only the disposable trial opts in. All paths are relative to this profile.
-if not DD_GUI.map_trial then return end
+-- Defining these helpers opens no files. All paths are relative to this profile.
 
 local lfs = require "lfs"
 local root = getMudletHomeDir():gsub("\\", "/") .. "/DD4Maps"
@@ -14,6 +13,14 @@ local function mode(path)
         if kind then return kind end
         local actual,err,code = lfs.attributes(path,"mode")
         if actual or code~=2 then error(err or ("Cannot inspect " .. path)) end
+end
+
+-- A trial can meet a server from before character maps. Keep the shared
+-- mapper available there only while this profile has never switched.
+function store.legacyAllowed()
+        if mode(root) then return false end
+        local owner = getMapUserData("dd_gui.map_owner")
+        return not owner or owner == ""
 end
 
 local function directory(path)

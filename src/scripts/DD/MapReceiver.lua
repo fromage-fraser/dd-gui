@@ -1,5 +1,4 @@
 -- DDMap 1 and DDMap.Delta 1. Keep receipts inside this login.
-if not DD_GUI.map_trial then return end
 local json = require("yajl")
 local function token(v)
   return type(v) == "string" and #v == 32 and v:match("^[a-f0-9]+$")

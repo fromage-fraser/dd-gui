@@ -125,11 +125,26 @@ Use an empty disposable Mudlet profile with the updated script loaded. Run `lua 
 
 *Recovery.* If loading or backing up fails, automatic map saving pauses for that session. Close Mudlet and keep a copy of the current file. To restore the backup, copy it to `dragons_domain_mapper.dat` in that profile before restarting. The restored map will be checked again at startup.
 
+=== Joining the limited map pilot
+
+An ordinary installation keeps using the local mapper. Use a separate profile for the pilot. The server must have a saved character ID, a staff grant for that ID and pilot delivery enabled. The player chooses whether to open a character map each login.
+
+* `ddmap pilot status` asks DD4 for eligibility. It never opens a map.
+* `ddmap pilot on` asks for an offer. Read the warning. The starter and places DD4 remembers replace the working map. Old local notes, routes and Avoid choices stay outside the new map.
+* `ddmap pilot confirm` accepts the current offer within 55 seconds. A disconnect cancels it. If it expires, ask again.
+* `ddmap pilot off` cancels a pending offer or stops travel, checkpoints the active character map and unsubscribes. Recording is independent. Converted profiles stay paused until another approved login. If saving fails, keep Mudlet open, fix the storage problem and use `ddmap retry`.
+
+link:../src/scripts/DD/MapSession.lua[MapSession.lua] handles both the command and the DDMap.Pilot events. The GUI advertises `DDMap.Pilot 1` separately. Only after confirmation does it subscribe to DDMap and Delta and return the one-use token. DD4 checks the same connection and saved character again. The GUI checks the offered world and character against the first permanent Ready. A preview or MAPTEST slot is temporary. A status response, unsolicited Ready, failed request or package update cannot start conversion.
+
+Each pilot Ready includes an integer `withdrawn` mask. Bits 0 through 4 refer to school, midgaard, gloomy, lemmings and abyss in that order. A set bit withdraws the area, including when the character was offline for the change. link:../src/scripts/DD/MapDrawing.lua[MapDrawing.lua] reconciles it before travel can start. A refresh stops the route and closes the old view. A missing page has no such meaning. The bundled school remains installed, but automatic travel through it stops while its bit is set. Restoring a drawing requires a new snapshot. Notes and Avoid return for the same room generation.
+
+Run link:../tests/map-pilot.lua[map-pilot.lua] in an empty disposable test profile with the source root ending in a slash. It checks ordinary-profile consent, cancellation, character identity, withdrawal, personal edits and a failed save. Use the older tests below for the storage and transport layers.
+
 === Testing character maps in a disposable profile
 
 Ordinary profiles keep the mapper described above. In the trial, each character starts once with the public school and discoveries DD4 can confirm. Old profile rooms, routes, notes, positions and Avoid choices aren't imported. MapStorage saves and reopens the first complete checkpoint. Later package updates leave the character's new discoveries and edits alone.
 
-The trial requires both a profile named `DD4-G01-<tag>` and a process environment variable `DD4_MAP_TEST_HOME` matching the full path returned by `getMudletHomeDir()` with forward slashes. Use letters, digits, hyphens or underscores in the tag. Use a separate Mudlet process and an empty, disposable profile with a local test server. Never use this switch on a player's profile. The trial can clear the resident native map, and Mudlet itself may create autosaves. Keep the test installation separate. Give each server a distinct, stable `DD4_MAP_INSTANCE`.
+The disposable test launcher requires both a profile named `DD4-G01-<tag>` and a process environment variable `DD4_MAP_TEST_HOME` matching the full path returned by `getMudletHomeDir()` with forward slashes. Use letters, digits, hyphens or underscores in the tag. Use a separate Mudlet process and an empty, disposable profile with a local test server. Never use this switch on a player's profile. The trial can clear the resident native map, and Mudlet itself may create autosaves. Keep the test installation separate. Give each server a distinct, stable `DD4_MAP_INSTANCE`.
 
 link:../src/scripts/DD/MapSession.lua[MapSession.lua] hides the mapper while it waits for a valid `DDMap.Ready`. It keeps the latest visible `Room.Info` if that arrives first. Missing or incompatible identity leaves the resident map and files alone. The GUI cancels routes and closes the previous view on a character change, disconnect or loss of sight. A character rename keeps the same owner. A new character with the same name gets a different owner. Temporary players, MAPTEST and Show All never mark the switch complete.
 
@@ -154,11 +169,20 @@ To run link:../tests/map-session.lua[the native test], use an empty trial profil
 assert(loadfile("C:/Games/dd-gui/tests/map-session.lua"))("C:/Games/dd-gui/")
 ----
 
-Fighting stops an automatic walk, including a pending unlock or open. A manual direction and other combat commands remain available. To test both Miden'nir destinations, run `python3 server/tests/routes.py PILOTS FULL --capture DIR` after building DD4 on Linux. In fresh trial profiles, run `lua echo(assert(loadfile("C:/Games/dd-gui/tests/map-routes.lua"))("C:/Games/dd-gui/","C:/path/to/DIR","pilots","staff"))`. Repeat with `full` and with `mortal`. Use a short path for portable profiles on Windows. The profile, world and character directories plus each checkpoint filename must fit Mudlet's file path limit.
+Fighting stops an automatic walk, including a pending unlock or open. A manual direction and other combat commands remain available. To test both Miden'nir destinations, run `python3 server/tests/routes.py PILOTS FULL --capture DIR` after building DD4 on Linux. In fresh trial profiles, run `lua echo(assert(loadfile("C:/Games/dd-gui/tests/map-routes.lua"))("C:/Games/dd-gui/","C:/path/to/DIR","pilots","staff"))`. Repeat with `mortal`. Then repeat both roles with `full`. With all 155 drawings installed, P03 withholds the unapproved Miden'nir drawing. The full test checks that this crossing cannot start an automatic walk. Use a short path for portable profiles on Windows. The profile, world and character directories plus each checkpoint filename must fit Mudlet's file path limit.
 
 === Trying the immortal preview
 
 Use `ddmap showall` outside MAPTEST. DD4 starts a temporary preview session with its own character key. `ddmap showall status` reports the mode. `ddmap list` and `ddmap get midgaard` let you inspect other published areas. `ddmap showall off` restores your map. Preview-only directions use `p` rows and cannot be used for automatic travel. Normal walks still teach DD4 the route. A preview has no save slot. With ordinary local mapping there is no preview.
+
+=== Connecting to an older DD4
+
+A trial waits for a positive room or session response. Silence does not select a mapper.
+The old DD4 room format includes an arrival and exit details without the visibility and map fields. In an untouched profile the trial uses the local mapper for that connection. A profile with character map storage pauses mapping on an old server. The character can still play. Reconnect to a compatible server to resume the character map.
+
+Some earlier map servers replace a temporary session when a character first saves without reporting a fresh position. After that reset, the GUI asks for the current room once if it still needs a location. It never copies the old position into the new session.
+
+Run link:../tests/map-compat.lua[the compatibility test] in a fresh disposable trial profile with the source root as its argument, just like the character map tests. It exercises the old room format, a delayed handshake, the first save and a return to an incompatible server.
 
 === Testing map updates in the same trial
 
