@@ -41,6 +41,11 @@ local rooms = {
         [3737] = {20, -1,  6, -9, "Safety", {portal = 3725}},
 }
 
+function DD_GUI.school_exit(from, direction, to)
+    local row = rooms[tonumber(from)]
+    return row and direction ~= "portal" and row[6][direction] == tonumber(to)
+end
+
 -- Only the three routes printed on the starter map are public.
 function DD_GUI.school_portal(from, to)
         local row = rooms[tonumber(from)]

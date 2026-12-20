@@ -90,6 +90,9 @@
         "name": "GetCustomContent"
   },
   {
+        "name": "MapTravel"
+  },
+  {
         "name": "GMCPMapper"
   },
   {

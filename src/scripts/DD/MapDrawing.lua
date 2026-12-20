@@ -183,13 +183,20 @@ local function link(tx,n,d,to)
   if old == to then return end
   local weight = getExitWeights(n)[d]
   local door = getDoors(n)[d]
+  local key = "dd_gui.stub."..d
+  local stub = to and not old and getRoomUserData(n,key)=="1"
   change(tx,function()
     setExit(n,old or -1,d)
+    if stub then
+      setExitStub(n,d,true)
+      setRoomUserData(n,key,"1")
+    end
     if weight then setExitWeight(n,d,weight) end
     if door then setDoor(n,d,door) end
   end)
   assert(setExit(n,to or -1,d))
   assert(nativeExit(n,d)==to,"Exit rejected")
+  if stub then clearRoomUserDataItem(n,key) end
 end
 
 -- Only replace a line if it is still the one we drew. Mudlet keeps
@@ -261,7 +268,7 @@ function drawing.new(slot,session,recovery)
   function view:canWalk(n,d,to)
     if self.busy or self.waiting then return false end
     if starter(n) and starter(to) then
-      return directions[d] or (d=="enter portal" and DD_GUI.school_portal(n,to))
+      return (directions[d] and DD_GUI.school_exit(n,d,to)) or (d=="enter portal" and DD_GUI.school_portal(n,to))
     end
     if self.conflicts[n] or self.conflicts[to] then return false end
     local k = self.ids[n] or owner(n)
@@ -549,7 +556,7 @@ function drawing.new(slot,session,recovery)
     if type(hint)=="table" and hint.mode=="managed" and type(hint.area)=="string" then
       local k = hint.area
       self.names[k] = info.area
-      if starter(n) and k=="school" then return true,true end
+      if starter(n) and k=="school" and hint.generation==1 then return true,true end
       if usable(k,n,hint.generation) then
         local edit = slot.personal[k][tostring(n)]
         session.liveFields(info,edit,field)
