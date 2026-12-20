@@ -32,6 +32,17 @@ function DD_GUI.ImageFit:refresh_widget(state)
         local y = parent_height * state.y_ratio
         local max_width = math.max(1, parent_width * state.width_ratio)
         local max_height = math.max(1, parent_height * state.height_ratio)
+        -- A picture with no caption can use the whole panel. Its console
+        -- has unequal top and bottom margins, so use the outer centre.
+        local panel = state.full_panel
+        if panel then
+                local cx = panel:get_x() + panel:get_width()/2 - parent:get_x()
+                local cy = panel:get_y() + panel:get_height()/2 - parent:get_y()
+                local gap = 6
+                max_width = math.max(1, 2 * (math.min(cx, parent_width - cx) - gap))
+                max_height = math.max(1, 2 * (math.min(cy, parent_height - cy) - gap))
+                x, y = cx - max_width/2, cy - max_height/2
+        end
         local width
         local height
         -- Keep the whole image inside the joints, even in a narrow panel.
@@ -62,10 +73,10 @@ function DD_GUI.ImageFit:refresh_widget(state)
         height = math.max(1, height)
 
         if state.align_x == "center" then
-                x = parent_width * state.x_ratio + (max_width - width) / 2
+                x = x + (max_width - width) / 2
         end
         if inset > 0 or state.align_y == "center" then
-                y = parent_height * state.y_ratio + (max_height - height) / 2
+                y = y + (max_height - height) / 2
         end
 
         widget:move(math.floor(x + 0.5), math.floor(y + 0.5))
@@ -127,6 +138,7 @@ function DD_GUI.ImageFit:set(widget, parent, path, options)
         state.path = path
         state.frame = options.frame or state.frame
         state.inset = options.inset or 0
+        state.full_panel = options.full_panel
         state.align_x = options.align_x or state.align_x
         state.align_y = options.align_y or state.align_y
         if options.stretch ~= nil then

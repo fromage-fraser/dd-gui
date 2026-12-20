@@ -1,6 +1,14 @@
 -- Use the same braided sides and square joints as the rest of DD-GUI.
-local trim, parent = {}, nil
+local trim, parent, hidden_caption = {}, nil, nil
 function DD_GUI.camp_frame(visible, x, y, w, h)
+    -- Even an empty caption console paints black over the bottom of the fire.
+    if visible and EnemyInfoConsole and not EnemyInfoConsole.hidden then
+        hidden_caption = EnemyInfoConsole
+        hidden_caption:hide()
+    elseif not visible and hidden_caption then
+        if hidden_caption == EnemyInfoConsole then hidden_caption:show() end
+        hidden_caption = nil
+    end
     if not visible or parent ~= EnemyConsole then
         for _,label in ipairs(trim) do label:hide() end
     end
@@ -68,8 +76,8 @@ function update_travel()
                                 DD_GUI.camp_visible = true
                                 DD_GUI.ImageFit:set(EnemyTPConsoleTop,EnemyConsole,
                                     asset_path("environments/campfire.png"),
-                                    {fallback={width=1713,height=918}, frame=EnemyImageFrame,
-                                     align_x="center", stretch=false, inset=14})
+                                    {fallback={width=1536,height=1024}, frame=EnemyImageFrame,
+                                     full_panel=DD_GUI.EnemyBox, align_x="center", stretch=false, inset=14})
                                 if DD_GUI.RoomFade then DD_GUI.RoomFade:reveal("travel") end
                             else
                                 leaveCamp()
