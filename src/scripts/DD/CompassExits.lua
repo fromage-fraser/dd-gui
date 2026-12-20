@@ -404,6 +404,7 @@ end
 
 -- Room.Visibility has no location. Never manufacture a native room for it.
 function DD_GUI.pause_room_view(camp)
+        if DD_GUI.MapLandmarks then DD_GUI.MapLandmarks.hide() end
         DD_GUI.camping = camp == true
         last_room, last_details, snapshot = nil, nil, nil
         if DD_GUI.travel then DD_GUI.travel:stop() end

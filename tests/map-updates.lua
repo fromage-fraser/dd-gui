@@ -11,7 +11,7 @@ sendGMCP=function(data) table.insert(sent,data) end
 send=function(data) table.insert(commands,data) end
 expandAlias=function() end
 local function boot()
- for _,name in ipairs({"folder","MapStorage","MapReceiver","MapDrawing","MapSession","CompassExits","MapTravel","GMCPMapper","MudSchool","InitialiseMapper"}) do
+ for _,name in ipairs({"folder","MapStorage","MapReceiver","MapLandmarks","MapDrawing","MapSession","CompassExits","MapTravel","GMCPMapper","MudSchool","InitialiseMapper"}) do
    dofile(scripts..name..".lua")
  end
  assert(DD_GUI.map_trial)
@@ -239,7 +239,9 @@ for key,area in pairs(v.layers) do
   if key~="school" then
    local e=s.slot.personal[key][tostring(n)]
    if r[10]~="" then
-    assert(getMapLabel(getRoomArea(n),e.label.id).Text:find(r[10],1,true))
+    local marker=getMapLabel(getRoomArea(n),e.label.id)
+    assert(marker.Text==e.label.text and marker.Text:match("^%d+$"))
+    assert(e.label.title:find(r[10],1,true))
     labels=labels+1
    end
    if r[9]==1 then assert(getRoomEnv(n)>400) tints=tints+1 end
@@ -247,6 +249,48 @@ for key,area in pairs(v.layers) do
  end
 end
 assert(labels>0 and tints>0)
+
+-- The key follows this floor, preserves the shop symbol, and folds away.
+local pins=DD_GUI.MapLandmarks
+local list=pins.entries(w)
+assert(#list>0 and getRoomChar(w)=="$")
+local seen={}
+for _,entry in ipairs(list) do
+ assert(entry.z==-2 and not seen[entry.text])
+ seen[entry.text]=true
+end
+assert(#pins.entries(265)==4)
+assert(#pins.entries(3725)==6 and #pins.entries(3725)==6)
+DD_GUI.MapBox=Geyser.Label:new({name="keyTest",width=460,height=280,x=0,y=0})
+DD_GUI.Mapper=Geyser.Mapper:new({name="keyMap",width="96%",height="96%"},DD_GUI.MapBox)
+pins.refresh(265)
+assert(DD_GUI.Mapper:get_width()<330)
+pins.toggle()
+assert(DD_GUI.Mapper:get_width()>430)
+pins.toggle()
+assert(DD_GUI.Mapper:get_width()<330)
+DD_GUI.room_withheld=true
+pins.refresh(265)
+assert(#pins.entries(265)==0 and DD_GUI.Mapper:get_width()>430)
+DD_GUI.room_withheld=false
+DD_GUI.MapBox:hide()
+DD_GUI.MapBox,DD_GUI.Mapper=nil,nil
+
+-- Simulate a cached full caption and one the player moved by hand.
+local a=getRoomArea(w)
+local old=createMapLabel(a,"Original name",3,2,-2,255,210,1,10,20,30)
+local moved=createMapLabel(a,"Player moved this",4,2,-2,255,210,1,10,20,30)
+local legacy={
+ ["29959"]={private={},xyz={3,1,-2},label={id=old,text="Original name",x=3,y=2,z=-2}},
+ ["29958"]={private={},xyz={4,1,-2},label={id=moved,text="Player moved this",x=4,y=1,z=-2}}
+}
+pins.upgrade(legacy)
+local pin=legacy["29959"].label
+assert(pin.title=="Original name" and getMapLabel(a,pin.id).Text:match("^%d+$"))
+assert(legacy["29958"].private.label and getMapLabel(a,moved).Text=="Player moved this")
+deleteMapLabel(a,pin.id)
+deleteMapLabel(a,moved)
+
 visit(b,k)
 assert(getExitWeights(b).n==2)
 assert(setRoomName(w,"My workshop"))

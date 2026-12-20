@@ -16,6 +16,13 @@ local function live()
   return gmcp and gmcp.Room and gmcp.Room.Info
 end
 
+-- DD4 checks the character's level in move_char_reason. Immortals can
+-- walk straight through a shut door without unlocking it for everybody.
+local function walksThroughDoors()
+  local worth = gmcp and gmcp.Char and gmcp.Char.Worth
+  return (tonumber(worth and worth.level) or 0) > 100
+end
+
 local function exits(n)
   return getRoomExits(n) or {}
 end
@@ -232,6 +239,10 @@ function DD_GUI.MapTravel.new(opts)
     DD_GUI.note_exit_move(p.direction,p.from)
     local status = DD_GUI.get_current_exit_status(p.direction)
     if status==4 then return self:stop("A wall blocks that route.") end
+    if (status==2 or status==3) and walksThroughDoors() then
+      p.throughDoor = true
+      return issue(p,"move")
+    end
     if status==3 then return issue(p,"unlock") end
     if status==2 then return issue(p,"open") end
     return issue(p,"move")
@@ -268,8 +279,10 @@ function DD_GUI.MapTravel.new(opts)
         local d = a.direction
         local status = names[d] and ((known and known[d]) or doors[d] or doors[names[d]])
         if status==4 then return false end
-        if status==3 then send("unlock "..names[d]) end
-        if status==3 or status==2 then send("open "..names[d]) end
+        if not walksThroughDoors() then
+          if status==3 then send("unlock "..names[d]) end
+          if status==3 or status==2 then send("open "..names[d]) end
+        end
         send(names[d] or portal)
       end
       return true
@@ -352,6 +365,8 @@ function DD_GUI.MapTravel.new(opts)
       return self:stop("The exit has changed. Travel stopped.")
     end
     local status = DD_GUI.get_current_exit_status(p.direction)
+    -- A repeated door status isn't a movement acknowledgement.
+    if p.throughDoor and (status==2 or status==3) then return end
     if status==3 and p.phase=="unlock" then return end
     if status==2 and p.phase=="unlock" then return issue(p,"open") end
     if status==2 and p.phase=="open" then return end

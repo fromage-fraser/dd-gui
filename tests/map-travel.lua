@@ -13,7 +13,7 @@ send=function(data)
 end
 expandAlias=function() end
 local function boot()
- for _,name in ipairs({"folder","MapStorage","MapReceiver","MapDrawing","MapSession","CompassExits","MapTravel","GMCPMapper","MudSchool","InitialiseMapper"}) do
+ for _,name in ipairs({"folder","MapStorage","MapReceiver","MapLandmarks","MapDrawing","MapSession","CompassExits","MapTravel","GMCPMapper","MudSchool","InitialiseMapper"}) do
    dofile(scripts..name..".lua")
  end
  assert(DD_GUI.map_trial)
@@ -120,6 +120,31 @@ local function option(name)
  matches={"ddmap "..name,name}
  dofile(source.."src/aliases/DD/mapper/ddmap.lua")
 end
+
+-- Staff can pass through a closed or locked exit without changing it.
+-- The next step must still wait for the matching arrival.
+for _,level in ipairs({101,"106"}) do
+ for _,state in ipairs({"locked","closed"}) do
+  for _,manual in ipairs({true,false}) do
+   begin()
+   event("Char","Worth",{level=level})
+   door(state)
+   if manual then click("n") else assert(map.speedwalk(3723)) end
+   door(state)
+   expect("north",true)
+   show(3723,{s=way(3722,state)},walk(3722,"n"))
+   expect("north",false)
+  end
+ end
+end
+for _,worth in ipairs({{level=100},{},{level="unknown"}}) do
+ begin()
+ event("Char","Worth",worth)
+ locked()
+ click("n")
+ expect("unlock north",true)
+end
+begin()
 
 -- A fight interrupts a door sequence even if the door opens afterwards.
 locked()

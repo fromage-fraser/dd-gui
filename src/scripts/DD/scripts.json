@@ -9,6 +9,9 @@
         "name": "MapReceiver"
   },
   {
+        "name": "MapLandmarks"
+  },
+  {
         "name": "MapDrawing"
   },
   {
