@@ -103,13 +103,57 @@ see()
 advance(0.5)
 hidden(false)
 -- Voluntary sleep and meditation share the same travel-only picture.
-local picture
-DD_GUI.ImageFit.set = function(_, top, _, path) picture = path top:show() end
+-- Run the real fitter with the usual caption area and asymmetric margins.
+local function geometry(w, parent)
+        function w:move(x,y) self.x,self.y = x,y end
+        function w:resize(width,height) self.w,self.h = width,height end
+        function w:get_x() return self.x + (parent and parent:get_x() or 0) end
+        function w:get_y() return self.y + (parent and parent:get_y() or 0) end
+        function w:get_width() return self.w end
+        function w:get_height() return self.h end
+        function w:setBackgroundImage() end
+        w:move(0,0)
+        return w
+end
+local box = geometry(DD_GUI.EnemyBox)
+box:move(15,10)
+geometry(EnemyConsole,box)
+local function panel(w,h)
+        box:resize(w,h)
+        EnemyConsole:move(w*0.04,h*0.06)
+        EnemyConsole:resize(w*0.92,h*0.91)
+end
+panel(387,286)
+local art = geometry(EnemyTPConsoleTop,EnemyConsole)
+art.name = "art"
+art:resize(EnemyConsole:get_width(),EnemyConsole:get_height()*0.69)
+EnemyImageFrame = geometry(widget(),EnemyConsole)
+function Geyser.Label:new(_,parent) return geometry(widget(),parent) end
+function registerAnonymousEventHandler() end
+getImageSize = nil
+DD_GUI.ImageFit = nil
+dofile(src .. "ImageFit.lua")
 DD_GUI.asset_path = function(path) return path end
 DD_GUI.pause_room_view(true)
 advance(0.4)
 advance(0.5)
-assert(DD_GUI.camp_visible and picture=="environments/campfire.png")
+assert(DD_GUI.camp_visible and EnemyInfoConsole.hidden)
+assert(DD_GUI.ImageFit.widgets.art.path=="environments/campfire.png")
+local function checkCamp()
+        local f = EnemyImageFrame
+        assert(math.abs(f:get_x()+f.w/2-box:get_x()-box.w/2)<=1)
+        assert(math.abs(f:get_y()+f.h/2-box:get_y()-box.h/2)<=1)
+        assert(math.abs(art.h-art.w*2/3)<=1)
+        assert(art.x-f.x==14 and art.y-f.y==14 and f.w==art.w+28 and f.h==art.h+28)
+        assert(f.x>=0 and f.y>=0 and f.x+f.w<=EnemyConsole.w and f.y+f.h<=EnemyConsole.h)
+end
+checkCamp()
+assert(art.w>300 and math.abs((box.w-EnemyImageFrame.w)-(box.h-EnemyImageFrame.h))<=6)
+for _,size in ipairs({{280,410},{660,260},{340,185}}) do
+        panel(size[1],size[2])
+        DD_GUI.ImageFit:refresh_all()
+        checkCamp()
+end
 assert(DD_GUI.Mapper.hidden and not EnemyTPConsoleTop.hidden)
 assert(not gmcp.Room.Info and DD_GUI.room_withheld)
 DD_GUI.pause_room_view(true)
@@ -120,6 +164,7 @@ assert(DD_GUI.camp_visible)
 advance(0.25)
 advance(0.5)
 assert(not DD_GUI.camp_visible and not DD_GUI.camping)
+assert(not EnemyInfoConsole.hidden and math.abs(art.h-EnemyConsole.h*0.69)<=1)
 hidden(false)
 -- A spell takes precedence even if the first fade is still running.
 DD_GUI.pause_room_view(true)
@@ -140,5 +185,5 @@ DD_GUI.pause_room_view()
 DD_GUI.RoomFade:reset()
 advance(0.5)
 hidden(true)
-assert(not next(DD_GUI.RoomFade.panels))
+assert(not next(DD_GUI.RoomFade.panels) and not EnemyInfoConsole.hidden)
 print("PASS room fades, immediate data clearing, reversals, combat and cleanup")
