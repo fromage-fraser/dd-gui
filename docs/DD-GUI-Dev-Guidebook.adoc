@@ -115,7 +115,11 @@ DD_GUI runs Mudlet's native mapper. Leave `generic_mapper` uninstalled. link:../
 
 link:../src/resources/maps/mud_school.dat[The native map] uses the 37 vnums in DD4's `server/area/school.are`. There is no 3727. From 3700 you can plan a route to the Loremaster at 3726 before taking your first step. The route still requires you to get through the school, including the locked door at 3722. The stair down from 3725 starts as a stub. Crossing it with sight can teach you the link to the temple at 3001.
 
-link:../src/scripts/DD/MudSchool.lua[MudSchool.lua] holds the layout, one-way links, three `enter portal` commands and starting door states. When the area changes, check the room exits, the directional D resets and the portal destinations in the object records. Update the Lua table, then use an empty disposable Mudlet profile with the updated script loaded. Build the resource with `lua DD_GUI.build_mud_school("C:/Games/dd-gui/src/resources/maps/mud_school.dat")`, adjusting the checkout path as needed. Verify that visiting every room still leaves exactly 37 and that the mapper learns Midgaard in both directions.
+DD Builder writes `school.map` and `school.<digest>.starter.json` from the same reviewed drawing. To repeat the export for an existing publication, run `DDBuilder.ExportVerification.exe --school-starter C:/Games/dd4/server/area/area.lst E:/ddbuilder/exports` from the verification build directory. The JSON contains only public school data. Keep the private runtime maps outside the package.
+
+Run `python scripts/school-starter.py E:/ddbuilder/exports` in this checkout. Add `--check` to verify the generated part of link:../src/scripts/DD/MudSchool.lua[MudSchool.lua] without writing it. The same table supplies the route checks and the native map. Keep the old map recognition data separate.
+
+Use an empty disposable Mudlet profile with the updated script loaded. Run `lua DD_GUI.build_mud_school("C:/Games/dd-gui/src/resources/maps/mud_school.dat")` and reopen the file. Check 37 rooms, 76 internal directions, 21 door sides, three portal commands, seven landmarks, two portal cues and one down stub at 3725. The stair learns each direction separately. A withdrawn link to 3001 restores the stub. Live door states take precedence over the starter.
 
 *Existing maps.* The upgrade looks for the old starter in Mud School. It leaves unrelated maps and deliberately cleared areas alone. Before changing an old map it saves `dragons_domain_mapper.before-school.dat` beside the profile save, using a numbered suffix if needed. It only retires the full group of original low-numbered rooms when the original layout, links and room checks match. If the old group looks edited or has outside links, it stays. The updater fills missing vnums and links without moving existing rooms or replacing existing exits. It records completion on the map.
 
@@ -123,7 +127,7 @@ link:../src/scripts/DD/MudSchool.lua[MudSchool.lua] holds the layout, one-way li
 
 === Testing character maps in a disposable profile
 
-Ordinary profiles keep the mapper described above. We still need to review how to assign old maps and recover personal edits before anyone migrates. A shared map may contain work by several characters.
+Ordinary profiles keep the mapper described above. In the trial, each character starts once with the public school and discoveries DD4 can confirm. Old profile rooms, routes, notes, positions and Avoid choices aren't imported. MapStorage saves and reopens the first complete checkpoint. Later package updates leave the character's new discoveries and edits alone.
 
 The trial requires both a profile named `DD4-G01-<tag>` and a process environment variable `DD4_MAP_TEST_HOME` matching the full path returned by `getMudletHomeDir()` with forward slashes. Use letters, digits, hyphens or underscores in the tag. Use a separate Mudlet process and an empty, disposable profile with a local test server. Never use this switch on a player's profile. The trial can clear the resident native map, and Mudlet itself may create autosaves. Keep the test installation separate. Give each server a distinct, stable `DD4_MAP_INSTANCE`.
 
@@ -142,11 +146,17 @@ To run link:../tests/map-session.lua[the native test], use an empty trial profil
 assert(loadfile("C:/Games/dd-gui/tests/map-session.lua"))("C:/Games/dd-gui/")
 ----
 
+Fighting stops an automatic walk, including a pending unlock or open. A manual direction and other combat commands remain available. To test both Miden'nir destinations, run `python3 server/tests/routes.py PILOTS FULL --capture DIR` after building DD4 on Linux. In fresh trial profiles, run `lua echo(assert(loadfile("C:/Games/dd-gui/tests/map-routes.lua"))("C:/Games/dd-gui/","C:/path/to/DIR","pilots","staff"))`. Repeat with `full` and with `mortal`. Use a short path for portable profiles on Windows. The profile, world and character directories plus each checkpoint filename must fit Mudlet's file path limit.
+
+=== Trying the immortal preview
+
+Use `ddmap showall` outside MAPTEST. DD4 starts a temporary preview session with its own character key. `ddmap showall status` reports the mode. `ddmap list` and `ddmap get midgaard` let you inspect other published areas. `ddmap showall off` restores your map. Preview-only directions use `p` rows and cannot be used for automatic travel. Normal walks still teach DD4 the route. A preview has no save slot. With ordinary local mapping there is no preview.
+
 === Testing map updates in the same trial
 
 The trial advertises `DDMap 1` and `DDMap.Delta 1` together. The server starts with the current area. Use `ddmap list` to request the available drawings, then `ddmap get lemmings` to fetch one by key. The list contains short-lived handles. Leaving a drawing off the list never deletes it. Keep the normal Room subscription enabled.
 
-Only `Room.Info` tells us where the player is. A managed arrival waits for a matching area key, vnum and generation. An ordinary local arrival uses the familiar placement rules. An excluded arrival creates no saved room. If an older server omits the hint, leave any existing managed or unidentified room alone. Losing sight cancels the receiver and any queued redraw as soon as the fade starts.
+Only `Room.Info` tells us where the player is. A managed arrival waits for a matching area key, vnum and generation. A local arrival also records the area key and generation. This lets the drawing recognise the other end of a learned direction even without a drawing there. When a matching drawing arrives, keep personal edits and use the published positions for unedited rooms. An excluded arrival creates no saved room. If an older server omits the hint, leave any existing managed or unidentified room alone. Losing sight cancels the receiver and any queued redraw as soon as the fade starts.
 
 link:../src/scripts/DD/MapReceiver.lua[MapReceiver.lua] checks the login, transfer, page order, row bytes, lengths, checksum, references and decimal revisions. Each Delta needs the area's last accepted receipt. A broken transfer pauses routes through the area and requests one repair. An exact repeat gets another acknowledgement without a second edit. Use `ddmap refresh` for a fresh copy of the current area. No command uploads discoveries or personal edits.
 
@@ -186,6 +196,10 @@ Starting with DD_GUI 0.0.158, check the `visibility` field before using the lega
 link:../src/scripts/DD/RoomFade.lua[RoomFade.lua] darkens both panels when the room becomes unavailable. Sleep, blindness and darkness all use the same signal. Tracking and pending movement stop immediately. Only the last rendered view lingers. The map and travel picture, including the room text, take about 0.36 seconds to reach black. Each fades back over 0.45 seconds once its content is ready. A quick reversal starts at the shade already on screen.
 
 The two covers sit inside the panel edges. Combat cancels the travel cover so an opponent and the health gauge remain visible. Inspection art stays above the cover. A new character session detaches the previous map before opening another. Never delay a change of owner for an animation.
+
+For natural sleep and meditation, DD4 adds `camp:true` to `Room.Visibility`. The travel panel fades from black to the bundled `environments/campfire.png`. The map stays dark. On waking, swap the picture back under black. Magical sleep and other blackouts leave both views dark. Don't infer voluntary sleep from position alone. Older servers omit the flag.
+
+`update_travel.lua` uses the existing horizontal braid, vertical braid and corner nodes in `frame/`. `ImageFit.lua` centres the entire painting with a 14-pixel inset and preserves its aspect ratio on resize. The inset belongs only to that picture. Combat takes over the panel immediately.
 
 Run `lua tests/room-fade.lua` for timing, reversals, interruptions and cleanup. In Mudlet, check an ordinary room, a quick wake-up, a change of room while blind and combat starting or ending during darkness. Look for a flash just as the panels reappear. Qt treats an alpha value of 1 as fully opaque in this style, so the fade skips that value.
 

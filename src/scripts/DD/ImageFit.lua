@@ -34,7 +34,15 @@ function DD_GUI.ImageFit:refresh_widget(state)
         local max_height = math.max(1, parent_height * state.height_ratio)
         local width
         local height
-        if state.stretch then
+        -- Keep the whole image inside the joints, even in a narrow panel.
+        local inset = state.inset or 0
+        if inset > 0 then
+                local w = math.max(1, math.min(max_width, parent_width - x) - 2 * inset)
+                local h = math.max(1, math.min(max_height, parent_height - y) - 2 * inset)
+                local scale = math.min(1, w / state.image_width, h / state.image_height)
+                width = math.floor(state.image_width * scale + 0.5)
+                height = math.floor(state.image_height * scale + 0.5)
+        elseif state.stretch then
                 width = math.min(max_width, parent_width - x)
                 height = math.min(max_height, parent_height - y)
         else
@@ -56,7 +64,7 @@ function DD_GUI.ImageFit:refresh_widget(state)
         if state.align_x == "center" then
                 x = parent_width * state.x_ratio + (max_width - width) / 2
         end
-        if state.align_y == "center" then
+        if inset > 0 or state.align_y == "center" then
                 y = parent_height * state.y_ratio + (max_height - height) / 2
         end
 
@@ -64,11 +72,16 @@ function DD_GUI.ImageFit:refresh_widget(state)
         widget:resize(math.floor(width + 0.5), math.floor(height + 0.5))
 
         if state.frame then
+                x, y = x - inset, y - inset
+                width, height = width + 2 * inset, height + 2 * inset
                 state.frame:move(math.floor(x + 0.5), math.floor(y + 0.5))
                 state.frame:resize(
                         math.floor(width + 0.5),
                         math.floor(height + 0.5)
                 )
+                if state.frame == EnemyImageFrame and DD_GUI.camp_frame then
+                        DD_GUI.camp_frame(DD_GUI.camp_visible, x, y, width, height)
+                end
                 if state.frame.raise then
                         state.frame:raise()
                 end
@@ -113,6 +126,7 @@ function DD_GUI.ImageFit:set(widget, parent, path, options)
         state.parent = parent
         state.path = path
         state.frame = options.frame or state.frame
+        state.inset = options.inset or 0
         state.align_x = options.align_x or state.align_x
         state.align_y = options.align_y or state.align_y
         if options.stretch ~= nil then

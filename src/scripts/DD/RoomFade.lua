@@ -17,11 +17,15 @@ local function remove(panel)
 end
 
 function fade:reset()
+        DD_GUI.camping = nil
+        if DD_GUI.camp_visible and EnemyTPConsoleTop then EnemyTPConsoleTop:hide() end
+        DD_GUI.camp_visible = nil
         for _, panel in pairs(self.panels) do
                 if panel.run and panel.finish then panel.finish() end
                 remove(panel)
         end
         self.panels = {}
+        if DD_GUI.camp_frame then DD_GUI.camp_frame(false) end
 end
 
 function fade:cancel(name)
@@ -75,6 +79,7 @@ local function transition(name, target, finish)
         end
         if panel.target == target then
                 if panel.run then
+                        if finish then panel.finish = finish end
                         fade:raise()
                 elseif finish then
                         finish()
@@ -85,9 +90,10 @@ local function transition(name, target, finish)
         stop(panel)
         panel.target, panel.finish = target, finish
         local function complete()
+                local ready = panel.finish
                 panel.run, panel.timer, panel.finish, panel.alpha = nil, nil, nil, target
-                if finish then finish() end
                 if panel.layer then panel.layer:hide() end
+                if ready then ready() end
         end
         if not (parent and Geyser and Geyser.Label and tempTimer and getEpoch) then
                 complete()

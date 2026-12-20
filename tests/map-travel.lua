@@ -121,6 +121,16 @@ local function option(name)
  dofile(source.."src/aliases/DD/mapper/ddmap.lua")
 end
 
+-- A fight interrupts a door sequence even if the door opens afterwards.
+locked()
+assert(map.speedwalk(3724))
+event("Char","Vitals",{position="6"})
+door("closed")
+expect("unlock north",false)
+assert(not map.speedwalk(3724))
+event("Char","Vitals",{position="8"})
+commands={}
+
 -- Delayed and duplicate updates never issue duplicate commands.
 option("fast")
 locked()

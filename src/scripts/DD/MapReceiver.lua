@@ -30,7 +30,7 @@ local function checksum(h, data)
   return b * 65536 + a
 end
 
-local function verify(h, data, old)
+local function verify(h, data, old, preview)
   local gone, deleted = {}, {}
   local rooms, edges, areas, handles = {}, {}, {}, {}
   local nr, ne, na = 0,0,0
@@ -61,7 +61,7 @@ local function verify(h, data, old)
         and type(r[10]) == "string")
       rooms[r[2]], nr = r, nr+1
     else
-      assert(r[1] == "e" and (old or h.kind == "area") and integer(r[2],1,2147483647))
+      assert((r[1] == "e" or (r[1]=="p" and preview)) and (old or h.kind == "area") and integer(r[2],1,2147483647))
       assert(type(r[3]) == "string" and r[3]:match("^[neswud]$"))
       assert(integer(r[4],1,2147483647) and integer(r[5],1,2147483647))
       assert(r[6] == "" or (key(r[6]) and r[6] ~= h.area))
@@ -182,7 +182,7 @@ function receiver.new(session, draw, send)
         assert(decimal(msg.revision) and not earlier(msg.revision,old.revision))
         assert(type(msg.data) == "string" and #msg.data <= 3072 and msg.data:sub(-1) == "\n" and not msg.data:find("[^\n -~]"))
         assert(msg.kind == nil and msg.checksum == checksum(msg,msg.data))
-        return accept(msg,verify(msg,msg.data,old),msg)
+        return accept(msg,verify(msg,msg.data,old,draw.slot and draw.slot.preview),msg)
       end
     end
     if event == "Begin" then
@@ -232,7 +232,7 @@ function receiver.new(session, draw, send)
     for k,v in pairs(h) do assert(msg[k] == v) end
     local data = table.concat(parts)
     assert(#data == h.bytes and msg.checksum == checksum(h,data))
-    return accept(h,verify(h,data),msg)
+    return accept(h,verify(h,data,nil,draw.slot and draw.slot.preview),msg)
   end
 
   function self.packet(event, data)
