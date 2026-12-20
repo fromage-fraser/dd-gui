@@ -225,15 +225,7 @@ local function populate(area)
         setMapUserData(marker, "1")
 end
 
--- Run this in an empty development profile to rebuild maps/mud_school.dat.
-function DD_GUI.build_mud_school(path)
-        assert(not next(getRooms()), "Use an empty map to build the starter")
-        local area = assert(addAreaName("Mud School"))
-        populate(area)
-        setCustomEnvColor(20, 144, 144, 144, 255)
-        setCustomEnvColor(21, 100, 100, 100, 255)
-        setMapUserData("dd_gui.school.revision", revision)
-        setMapUserData("dd_gui.school.digest", digest)
+local function each_label(visit)
         local cues = {[3710]="Enter portal", [3723]="Enter portal"}
         for id = 3700, 3737 do
                 local row = rooms[id]
@@ -243,11 +235,59 @@ function DD_GUI.build_mud_school(path)
                         if label ~= "" then
                                 local dx = id == 3710 and -2.8 or 0.48
                                 local dy = id == 3725 and 0.66 or 0.22
-                                assert(createMapLabel(area, label, row[1]+dx, row[2]+dy, row[3],
-                                        240, 218, 165, 48, 40, 33, 30, 9, true, false))
+                                visit(id, row, label, dx, dy)
                         end
                 end
         end
+end
+
+local function starter_labels(area)
+        each_label(function(id, row, label, dx, dy)
+                assert(createMapLabel(area, label, row[1]+dx, row[2]+dy, row[3],
+                        240, 218, 165, 48, 40, 33, 30, 9, true, false))
+        end)
+end
+
+-- The starter has its own public labels, including the portal cues.
+-- Upgrade the original positions once per loaded map, leaving player labels alone.
+local pinKey = "dd_gui.school.pins"
+function DD_GUI.school_landmarks(area)
+        if getMapUserData("dd_gui.school.digest") ~= digest then return {} end
+        local saved = getMapUserData(pinKey)
+        if saved and saved ~= "" then
+                local ok, list = pcall(yajl.to_value, saved)
+                if ok and type(list)=="table" then return list end
+                return {}
+        end
+        local old, list, numbers = getMapLabels(area), {}, {}
+        each_label(function(id, row, title, dx, dy)
+                if not roomExists(id) or getRoomArea(id)~=area then return end
+                for key, text in pairs(old) do
+                        local l = {id=key, text=title, x=row[1]+dx, y=row[2]+dy, z=row[3]}
+                        if text==title and DD_GUI.MapLandmarks.matches(area,l) then
+                                local xyz = {getRoomCoordinates(id)}
+                                local z = xyz[3]
+                                numbers[z] = (numbers[z] or 0)+1
+                                list[#list+1] = DD_GUI.MapLandmarks.create(area,xyz,numbers[z],title)
+                                deleteMapLabel(area,key)
+                                break
+                        end
+                end
+        end)
+        setMapUserData(pinKey,yajl.to_string(list))
+        return list
+end
+
+-- Run this in an empty development profile to rebuild maps/mud_school.dat.
+function DD_GUI.build_mud_school(path)
+        assert(not next(getRooms()), "Use an empty map to build the starter")
+        local area = assert(addAreaName("Mud School"))
+        populate(area)
+        setCustomEnvColor(20, 144, 144, 144, 255)
+        setCustomEnvColor(21, 100, 100, 100, 255)
+        setMapUserData("dd_gui.school.revision", revision)
+        setMapUserData("dd_gui.school.digest", digest)
+        starter_labels(area)
         return saveMap(path)
 end
 

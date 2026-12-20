@@ -1992,6 +1992,7 @@ function load_dd_mapper()
                            not (gmcp.Room.Visibility and gmcp.Room.Visibility.visible == false) then return end
                         stop_route()
                         map.room_info, map.prev_info = {}, {}
+                        if DD_GUI.MapLandmarks then DD_GUI.MapLandmarks.hide() end
                         if event == "sysConnectionEvent" then configure() end
                 elseif event == "gmcp.Room.Info" then
                         if DD_GUI.resume_room_view and not DD_GUI.resume_room_view() then
@@ -2008,7 +2009,12 @@ function load_dd_mapper()
                         map.prev_info = map.room_info or {}
                         map.room_info = info
                         local changed, created, marker = reconcile_room(info)
-                        if marker==false then stop_route() return end
+                        if marker==false then
+                                if DD_GUI.MapLandmarks then DD_GUI.MapLandmarks.hide() end
+                                stop_route()
+                                return
+                        end
+                        if DD_GUI.MapLandmarks then DD_GUI.MapLandmarks.refresh(info.vnum) end
                         changed = refresh_visible_exits(info) or changed
                         local current_area = room_area(info.vnum)
                         if current_area then
@@ -2044,7 +2050,10 @@ function load_dd_mapper()
         state.handlers.outgoing = registerAnonymousEventHandler("sysDataSendRequest",
                 function(_,text) travel:outgoing(text) end)
         state.handlers.combat = registerAnonymousEventHandler("gmcp.Char.Vitals",function() travel:vitals() end)
-        state.handlers.disconnect = registerAnonymousEventHandler("sysDisconnectionEvent",function() stop_route() end)
+        state.handlers.disconnect = registerAnonymousEventHandler("sysDisconnectionEvent",function()
+                        stop_route()
+                        if DD_GUI.MapLandmarks then DD_GUI.MapLandmarks.hide() end
+                end)
         state.handlers.gmcp_off = registerAnonymousEventHandler("sysProtocolDisabled",function(_,p)
                 if tostring(p):lower()=="gmcp" then stop_route() end
         end)

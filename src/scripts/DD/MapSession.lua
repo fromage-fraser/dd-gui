@@ -20,6 +20,7 @@ local started, bound, offline, disabled = false, false, false, false
 local identity, pending, resetMapper, configureMapper, missed
 local modern, warned, firstSave = false, false, false
 local function hide()
+        if DD_GUI.MapLandmarks then DD_GUI.MapLandmarks.hide() end
         if DD_GUI.Mapper then DD_GUI.Mapper:hide() end
         if closeMapWidget then pcall(closeMapWidget) end
         if closeAllMapViews then

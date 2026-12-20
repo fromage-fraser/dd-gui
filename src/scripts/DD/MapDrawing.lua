@@ -162,25 +162,25 @@ local function paintRoom(tx,a,k,r,e,replay,adopt)
   end
 end
 
-local function makeLabel(a,l)
-  l.id = assert(createMapLabel(a,l.text,l.x,l.y,l.z,234,210,152,34,31,30,20,9,true,false))
-end
+local pins = DD_GUI.MapLandmarks
 
-local function caption(tx,a,e,text)
+local function caption(tx,a,e,title,number)
   local l = e.label
   if l then
-    local actual = getMapLabel(a,l.id)
-    if not actual or actual.Text~=l.text or actual.X~=l.x or math.abs(actual.Y-l.y)>0.001 or actual.Z~=l.z then
+    if not pins.matches(a,l) then
       e.label,e.private.label = nil,true
       return
     end
-    if text == l.text and e.xyz[1] == l.x and e.xyz[2]+0.75 == l.y and e.xyz[3]==l.z then return end
+    if number and l.text==tostring(number) and e.xyz[1]+0.26==l.x
+       and e.xyz[2]+0.76==l.y and e.xyz[3]==l.z then
+      l.title = title
+      return
+    end
     tx.cleanup[#tx.cleanup+1] = function() deleteMapLabel(a,l.id) end
     e.label = nil
   end
-  if text ~= "" and not e.private.label then
-    local label = {x=e.xyz[1],y=e.xyz[2]+0.75,z=e.xyz[3],text=text}
-    makeLabel(a,label)
+  if number and not e.private.label then
+    local label = pins.create(a,e.xyz,number,title)
     change(tx,function() deleteMapLabel(a,label.id) end)
     e.label = label
   end
@@ -390,7 +390,10 @@ function drawing.new(slot,session,recovery)
     if view.timer then return end
     view.timer = tempTimer(0.04,function()
       view.timer = nil
-      if session.view == view and session.active and not DD_GUI.room_withheld then updateMap() end
+      if session.view == view and session.active and not DD_GUI.room_withheld then
+        pins.refresh()
+        updateMap()
+      end
     end)
   end
 
@@ -535,7 +538,7 @@ function drawing.new(slot,session,recovery)
             end
             artwork(tx,n,d,edit,e,edits[tostring(to)].xyz)
           end
-          if e[7]==1 or (d~="u" and d~="d" and c.rooms[n][6]~=c.rooms[to][6]) then
+          if rows[n] and (e[7]==1 or (d~="u" and d~="d" and c.rooms[n][6]~=c.rooms[to][6])) then
             captions[n] = d:upper().." to floor "..c.rooms[to][6]
           end
         end
@@ -551,7 +554,12 @@ function drawing.new(slot,session,recovery)
           e.withdrawn = nil
           for d,w in pairs(e.costs or {}) do if directions[d] and nativeExit(n,d) then setExitWeight(n,d,w) end end
         end
-        caption(tx,a,e,text)
+        captions[n] = text
+      end
+      local numbers = pins.numbers(edits,captions)
+      for n in pairs(rows) do
+        local e = edits[tostring(n)]
+        caption(tx,a,e,captions[n],numbers[n])
         if e.displaced then setRoomUserData(n,tag.."displaced","1")
         else clearRoomUserDataItem(n,tag.."displaced") end
       end
@@ -694,5 +702,6 @@ function drawing.new(slot,session,recovery)
     install(record.data.area,index(record.data),record)
   end)
   crossings({})
+  for _,edits in pairs(slot.personal) do pins.upgrade(edits) end
   return view
 end

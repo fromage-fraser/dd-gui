@@ -194,6 +194,10 @@ link:../src/scripts/DD/MapReceiver.lua[MapReceiver.lua] checks the login, transf
 
 link:../src/scripts/DD/MapDrawing.lua[MapDrawing.lua] draws the disclosed directions in Mudlet. Crossing into another drawing needs both endpoint generations confirmed during this login. The bundled school keeps its public layout and portal commands until the starter migration. Landmarks, shaded districts and floor hints belong to the known rooms. A custom line never creates an exit.
 
+Since 0.0.168, link:../src/scripts/DD/MapLandmarks.lua[MapLandmarks.lua] puts a small gold number at the corner of each known landmark. The key follows the character’s area and floor. Click to advance through longer lists, then click the last page to fold it away. Click the folded strip to open it again. Wide panels put the key on the right and narrow ones put it underneath. The key disappears on floors without markers, during a blackout and when a session ends.
+
+Numbers are assigned on each floor from known rooms. Later discoveries fill gaps without renumbering existing pins. A pin is a native label, so the room can still show its healer, bank or shop symbol. The character map keeps the label ID, text and position with the room’s edits. When upgrading a saved map, replace only unchanged DD4 captions. Leave moved, edited or removed labels alone. The school uses its own signed-off drawing digest and original label positions, including the portal cues. Check the four Gloomy Forest landmarks, the workshop and its shop symbol, and the school portal cues when changing this code.
+
 Move a managed room to pin it. If it occupies another room's official cell, the other room can use a free cell on the same floor. Use `ddmap follow` in your current room or *Follow official position* on selected rooms to release pins. Refreshing keeps your pins. The destructive area reset is disabled for drawings and the starter. A personal name, symbol, colour or travel weight stays yours on later visits. Use `ddmap info` to compare names. Free labels and hand-drawn lines stay where you put them. Use `ddmap conflicts` to find custom rooms with matching numbers. Leave them for manual review.
 
 Permanent characters keep sealed area records under the slot's `u/` directory. Each record names the previous committed update. A gap or a missing committed file pauses replay. A leftover `pending` file is unfinished work and can safely be skipped. DD4's network acknowledgements and directory handles expire with the session. A destructive replacement first saves a complete native copy, including commands and artwork that Mudlet may remove with a room. A different generation starts without the old personal edits. A stationary minute gives the mapper an opportunity to checkpoint after edits. Disconnecting also saves the map. Keep the owner records with the numbered folders when investigating a failure.
@@ -239,7 +243,9 @@ Run `lua tests/room-fade.lua` for timing, reversals, interruptions and cleanup. 
 
 In DD_GUI 0.0.162, the mouse, keypad and speedwalker share link:../src/scripts/DD/MapTravel.lua[MapTravel.lua]. The compass and mapper read the same current snapshot from `CompassExits.lua`. Refresh the native door when the character sees it, even on the starter map. Mudlet shows door codes 1 (open), 2 (closed) and 3 (locked) on horizontal exits. Remove a temporary stub only if `dd_gui.stub.` marks it as ours. Keep the player's own links, lines and stubs.
 
-Try the locked north door in Mud School 3722. The sequence is a useful check on any movement change.
+DD4 lets characters above level 100 walk through closed and locked doors. For those levels, the compass, keypad and speedwalker send just the direction. DD4 still decides whether movement succeeds. This keeps the door shut for everyone else. Test east from 29969 and west back from 29970 with a light. Use the character level in GMCP Char.Worth, as the movement check in DD4 uses level. Never skip a wall, an Avoid setting, a native route lock or arrival confirmation.
+
+Try the locked north door in Mud School 3722 with a mortal. This is also the sequence when the character level is unknown.
 
 . Send `unlock north` once. DD4 checks the key. A refusal stops the attempt.
 . When a matching `Room.Info` says closed, send `open north`. If the door is already open, skip that command.

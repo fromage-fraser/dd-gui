@@ -9,7 +9,7 @@ sendGMCP=function(m) sent[#sent+1]=m end
 send=function() error("Unexpected movement") end
 expandAlias=function() end
 gmcp={Room={},DDMap={},Char={}}
-for _,n in ipairs({"folder","MapStorage","MapReceiver","MapDrawing","MapSession",
+for _,n in ipairs({"folder","MapStorage","MapReceiver","MapLandmarks","MapDrawing","MapSession",
         "CompassExits","MapTravel","GMCPMapper","MudSchool","InitialiseMapper"}) do
         dofile(source.."src/scripts/DD/"..n..".lua")
         if n=="folder" then DD_GUI.map_trial = false end
