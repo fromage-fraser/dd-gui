@@ -1,4 +1,4 @@
-if not DD_GUI.map_trial then return end
+local function newSession(consent)
 
 -- Mudlet keeps globals alive across package updates. Finish the old session
 -- before accepting events from this copy of the package.
@@ -18,6 +18,7 @@ DD_GUI.MapSession = session
 local handlers = {}
 local started, bound, offline, disabled = false, false, false, false
 local identity, pending, resetMapper, configureMapper, missed
+local modern, warned, firstSave = false, false, false
 local function hide()
         if DD_GUI.Mapper then DD_GUI.Mapper:hide() end
         if closeMapWidget then pcall(closeMapWidget) end
@@ -55,6 +56,11 @@ end
 -- Native map loads can come from outside DD-GUI. Never let a pending
 -- door confirmation or an old route continue on a different drawing.
 function session.guard()
+        if session.legacy then
+                local ok, allowed = pcall(store.legacyAllowed)
+                if not session.blocked and ok and allowed then return true end
+                return freeze("Character maps are present or could not be checked.")
+        end
         if not session.active then return false end
         if store.matches(session.slot) then return true end
         session.reopen,missed = true,true
@@ -93,6 +99,10 @@ local function finishDetach()
 end
 
 local function retire(blackout)
+        if session.legacy then
+                session.legacy = nil
+                DD_GUI.school_load_attempted = nil
+        end
         closeUpdates()
         session.epoch = session.epoch + 1
         if identity then session.retired[identity.session] = true end
@@ -200,6 +210,7 @@ local function activate(recovery)
                 if configureMapper then configureMapper() end
                 if updates then
                         session.view = DD_GUI.MapDrawing.new(slot,session,recovery)
+                        if identity.withdrawn then session.view:reconcile(identity.withdrawn) end
                         session.receiver = updates.new(identity.session,session.view,send)
                 elseif slot.legacy then
                         store.replay(slot,recovery,function()
@@ -290,6 +301,17 @@ local function ready()
                 return
         end
         if session.retired[r.session] then return end
+        if consent and (r.world~=consent.world or (not consent.opened and r.mode~="player") or (r.mode=="player" and
+           (r.temporary or r.character~=consent.character)) or
+           type(r.withdrawn)~="number" or r.withdrawn<0 or r.withdrawn>31 or r.withdrawn%1~=0) then
+                DD_GUI.MapPilot.command("off")
+                return
+        end
+        if consent then consent.opened = true end
+        modern = true
+        local refresh = firstSave and not r.temporary and r.mode == "player" and not pending
+        firstSave = false
+        if session.legacy then retire() end
         if session.finishBlackout then finishDetach() end
         if identity then
                 if r.session == identity.session then
@@ -301,8 +323,13 @@ local function ready()
         end
         session.epoch = session.epoch + 1
         identity = {world = r.world, character = r.character, mode = r.mode,
-                temporary = r.temporary, session = r.session}
+                temporary = r.temporary, session = r.session, withdrawn = r.withdrawn}
         activate()
+        -- A first save can change a temporary identity without moving.
+        -- Ask DD4 for a fresh location instead of trusting the previous one.
+        if (refresh or consent) and session.active and not session.located then
+                sendGMCP('Core.Supports.Add ["Room 1"]')
+        end
 end
 
 local function current(packet)
@@ -312,7 +339,10 @@ end
 on("mapOpenEvent", function() if session.active then session.guard() end end)
 on("gmcp.DDMap.Ready", ready)
 on("gmcp.DDMap.Reset", function()
-        if gmcp.DDMap and current(gmcp.DDMap.Reset) then retire() end
+        if gmcp.DDMap and current(gmcp.DDMap.Reset) then
+                firstSave = identity.temporary and identity.mode == "player" and session.located
+                retire()
+        end
 end)
 if updates then
         for _,kind in ipairs({"Begin","Page","End","Delta","Cancel","Unavailable"}) do
@@ -333,9 +363,44 @@ else
                 end
         end)
 end
+-- Old DD4 sends real Room.Info records with arrivals and exit details,
+-- but no visibility or map fields. Silence alone tells us nothing.
+local function legacyRoom(room)
+        if consent or modern or identity or session.slot or session.blocked or not started or not bound
+           or room.visibility ~= nil or room.map ~= nil or (tonumber(room.vnum) or 0) <= 0
+           or type(room.arrival) ~= "table" or type(room.arrival.kind) ~= "string"
+           or type(room.exit_details) ~= "table" or type(room.exits) ~= "table" then return false end
+        if not session.legacy then
+                local ok, allowed = pcall(store.legacyAllowed)
+                if not ok or not allowed then
+                        if not warned then
+                                warned = true
+                                cecho("<yellow>This server uses the old mapper. Your character maps are safe. Mapping is paused here.<reset>\n")
+                        end
+                        return true
+                end
+                session.legacy = true
+                if not initialise_mapper() then
+                        session.legacy = nil
+                        freeze(DD_GUI.mapper_load_error or "Could not open the local map.")
+                        return true
+                end
+                if configureMapper then configureMapper() end
+                if DD_GUI.Mapper and not DD_GUI.room_withheld then DD_GUI.Mapper:show() end
+        end
+        pending = room
+        deliverRoom()
+        return true
+end
+
 on("gmcp.Room.Info", function()
         if offline or disabled then return end
         local room = gmcp.Room and gmcp.Room.Info
+        if type(room) == "table" then
+                if legacyRoom(room) then return end
+                if room.visibility ~= nil or room.map ~= nil then modern = true end
+        end
+        if session.legacy then retire() end
         if type(room) ~= "table" or room.visibility ~= "visible" or (tonumber(room.vnum) or 0) <= 0 then
                 retire()
                 return
@@ -349,6 +414,7 @@ on("gmcp.Room.Visibility", function()
 end)
 on("sysConnectionEvent", function()
         retire()
+        modern, warned, firstSave = false, false, false
         offline = false
 end)
 local function disconnected()
@@ -362,7 +428,7 @@ on("sysProtocolDisabled", function(_, protocol)
 end)
 
 local function subscribe(refresh)
-        if disabled then return end
+        if disabled or consent then return end
         offline = false
         sendGMCP(updates and 'Core.Supports.Add ["DDMap 1","DDMap.Delta 1"]' or 'Core.Supports.Add ["DDMap 1"]')
         if refresh then sendGMCP("DDMap.Hello {}") end
@@ -371,6 +437,11 @@ on("sysProtocolEnabled", function(_, protocol)
         if protocol == "GMCP" then subscribe(false) end
 end)
 if type(gmcp) == "table" and gmcp.Room and sendGMCP then subscribe(true) end
+
+function session.refreshPilot()
+        retire()
+        sendGMCP('Core.Supports.Add ["Room 1"]')
+end
 
 function session.disable()
         disabled = true
@@ -389,3 +460,136 @@ function session.shutdown()
         for _, id in ipairs(handlers) do pcall(killAnonymousEventHandler, id) end
         handlers = {}
 end
+
+end
+
+-- The private launcher still runs the older compatibility fixtures. Normal
+-- profiles leave the shared mapper alone until the player confirms the offer.
+local disposable = DD_GUI.map_trial == true
+local previous = DD_GUI.MapPilot
+if previous and previous.unload then previous.unload() end
+if disposable then newSession() end
+local pilot = {}
+DD_GUI.MapPilot = pilot
+local handlers, request, offer, consent = {}
+local function watch(event,fn)
+        handlers[#handlers+1] = registerAnonymousEventHandler(event,function(...)
+                if DD_GUI.MapPilot == pilot then fn(...) end
+        end)
+end
+
+local function cancel()
+        if pilot.timeout then killTimer(pilot.timeout) end
+        pilot.timeout, request, offer = nil, nil, nil
+end
+
+local function say(text)
+        cecho("<yellow>"..text.."<reset>\n")
+end
+
+local function unsubscribe()
+        sendGMCP('DDMap.Pilot "off"')
+        sendGMCP('Core.Supports.Remove ["DDMap.Delta","DDMap","DDMap.Pilot"]')
+end
+
+local function pause(connected)
+        cancel()
+        local running = consent ~= nil
+        consent = nil
+        if running then
+                if DD_GUI.travel then DD_GUI.travel:stop() end
+                local session = DD_GUI.MapSession
+                if session then session.shutdown() end
+                DD_GUI.map_on_hold = true
+                DD_GUI.map_trial = false
+                say("Pilot paused. DD4 can still remember your walks.")
+        end
+        if connected then unsubscribe() end
+end
+
+function pilot.unload()
+        pause(consent or request)
+        for _,id in ipairs(handlers) do pcall(killAnonymousEventHandler,id) end
+        handlers = {}
+end
+
+local function waitFor(kind,seconds)
+        request = kind
+        if pilot.timeout then killTimer(pilot.timeout) end
+        pilot.timeout = tempTimer(seconds,function()
+                pilot.timeout = nil
+                if request ~= kind then return end
+                cancel()
+                if kind=="confirm" then unsubscribe() end
+                say("No current pilot offer. Your saved maps haven't changed.")
+        end)
+end
+
+function pilot.command(action)
+        if action=="off" then
+                pause(true)
+                return
+        end
+        if action=="confirm" then
+                if not offer or request~="offer" then
+                        say("Use ddmap pilot on first.")
+                        return
+                end
+                waitFor("confirm",10)
+                sendGMCP('Core.Supports.Add ["DDMap 1","DDMap.Delta 1"]')
+                sendGMCP('DDMap.Pilot "'..offer.token..'"')
+                return
+        end
+        if action~="on" and action~="status" then
+                say("Use ddmap pilot status, on, confirm or off.")
+                return
+        end
+        if consent and action=="on" then say("The pilot is on for this login.") return end
+        if request then say("A pilot request is pending. Use ddmap pilot off to cancel.") return end
+        if action=="on" and DD_GUI.MapSession and DD_GUI.MapSession.blocked then
+                say("Resolve the paused map first. Use ddmap retry after fixing the problem.")
+                return
+        end
+        waitFor(action,8)
+        sendGMCP('Core.Supports.Add ["DDMap.Pilot 1"]')
+        sendGMCP('DDMap.Pilot "'..action..'"')
+end
+
+watch("gmcp.DDMap.Pilot",function()
+        local r = gmcp.DDMap and gmcp.DDMap.Pilot
+        if type(r)~="table" then return end
+        if r.state=="stopped" then
+                local running = consent or request=="confirm"
+                pause(false)
+                if running then sendGMCP('Core.Supports.Remove ["DDMap.Delta","DDMap","DDMap.Pilot"]') end
+        elseif r.state=="refresh" and consent then
+                DD_GUI.MapSession.refreshPilot()
+        elseif r.state=="denied" and request then
+                pause(true)
+                say("DD4 hasn't enabled this character for the pilot here.")
+        elseif request=="status" and (r.state=="eligible" or r.state=="active") then
+                cancel()
+                say("DD4 pilot "..r.state..". Rendering "..(consent and "on." or "off."))
+        elseif request=="on" and r.state=="offer" then
+                local token = DD_GUI.MapStorage.token
+                if not token(r.world) or not token(r.character) or not token(r.token) then return end
+                offer = {world=r.world,character=r.character,token=r.token}
+                waitFor("offer",55)
+                say("Your new map starts with Mud School and places DD4 remembers you exploring. Walk other paths again. Your old shortcuts, notes and Avoid choices won't be imported. Use ddmap pilot confirm to switch for this login or ddmap pilot off to cancel.")
+        elseif request=="confirm" and offer and r.state=="started" then
+                consent = offer
+                cancel()
+                DD_GUI.map_on_hold, DD_GUI.map_trial = false, true
+                newSession(consent)
+                DD_GUI.MapSession.bootstrap()
+                load_dd_mapper()
+                sendGMCP('Core.Supports.Add ["Room 1"]')
+        end
+end)
+
+watch("sysConnectionEvent",function() pause(false) end)
+watch("sysDisconnectionEvent",function() pause(false) end)
+watch("sysExitEvent",function() pause(false) end)
+watch("sysProtocolDisabled",function(_,protocol)
+        if tostring(protocol):lower()=="gmcp" then pause(false) end
+end)

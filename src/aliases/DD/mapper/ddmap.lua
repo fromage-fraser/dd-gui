@@ -1,6 +1,15 @@
 target = matches[2]
 map = map or {}
 
+if target=="pilot" or target:match("^pilot ") then
+  DD_GUI.MapPilot.command(target:match("^pilot (.+)$") or "status")
+  return
+end
+if target=="retry" and DD_GUI.map_on_hold and DD_GUI.MapSession then
+  DD_GUI.MapSession.retry()
+  return
+end
+
 if target == "stop" or target == "off" then
   if DD_GUI and DD_GUI.travel then DD_GUI.travel:stop("Travel stopped.") end
   if target == "stop" then return end
@@ -19,6 +28,7 @@ if DD_GUI and DD_GUI.map_trial then
   local recovery = target:match("^recover (%d%d%d%d%d%d%d%d)$")
   if recovery then session.retry(recovery) return end
   if target == "off" then session.disable()
+    if DD_GUI.MapPilot then DD_GUI.MapPilot.command("off") end
   elseif target == "on" then session.enable()
   elseif not session.active then return end
 end

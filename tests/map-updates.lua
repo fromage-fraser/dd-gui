@@ -66,10 +66,14 @@ local function faults()
    for raw in o.data:gmatch("[^\n]+") do rows[raw]=true end
   elseif kind=="End" then expected[#expected+1]=rows end
  end
- local seen,i,acks={},0,0
+ local seen,i,acks,temporary={},0,0,nil
  for line in io.lines(testroot.."/updates.txt") do
   local kind,payload=line:match("^DDMap%.(%a+) (.*)")
   local msg=yajl.to_value(payload)
+  if kind=="Ready" then
+   temporary=msg.temporary
+   if msg.withdrawn~=nil then assert(temporary==false) end
+  end
   event("DDMap",kind,msg)
   if kind=="End" or kind=="Delta" then
    acks=acks+1
@@ -93,7 +97,9 @@ local function faults()
    end
   end
  end
- assert(i==13 and acks==15 and not s.slot.path)
+ assert(i==13 and acks==15)
+ -- Old captures started before the first save. Pilot grants require a saved ID.
+ assert(type(temporary)=="boolean" and (not s.slot.path)==temporary)
  assert(not getRoomExits(3725).down and not roomExists(3001))
  local frames={}
  for line in io.lines(testroot.."/pilots.txt") do

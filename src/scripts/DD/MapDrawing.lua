@@ -1,4 +1,3 @@
-if not DD_GUI.map_trial then return end
 
 local store = DD_GUI.MapStorage
 local drawing = {}
@@ -296,6 +295,13 @@ function drawing.new(slot,session,recovery)
 
   function view:canWalk(n,d,to)
     if self.busy or self.waiting then return false end
+    if self.withdrawn then
+      local function stopped(id)
+        if starter(id) then return self.withdrawn.school end
+        return self.withdrawn[self.ids[id] or owner(id) or getRoomUserData(id,tag.."source")]
+      end
+      if stopped(n) or stopped(to) then return false end
+    end
     if starter(n) and starter(to) then
       return (directions[d] and DD_GUI.school_exit(n,d,to)) or (d=="enter portal" and DD_GUI.school_portal(n,to))
     end
@@ -407,7 +413,7 @@ function drawing.new(slot,session,recovery)
     end
   end
 
-  local function install(k,c,recovered,follow)
+  local function install(k,c,recovered,follow,withdrawal)
     assert(store.matches(slot),"Map changed before applying a drawing")
     assert(not view.busy)
     local old,prior = layers[k],confirmed[k]
@@ -429,7 +435,14 @@ function drawing.new(slot,session,recovery)
         if not c.rooms[n] or c.rooms[n][3]~=r[3] then
           if previous[tostring(n)] and matches(k,r) and not starter(n) then retire[n],destructive = true,true end
           if not recovered and edits[tostring(n)] and edits[tostring(n)].generation==r[3] then
-            edits[tostring(n)] = nil
+            if withdrawal and retire[n] then
+              -- Hide the drawing but keep this generation's personal choices.
+              local e = edits[tostring(n)]
+              capture(n,e)
+              e.withdrawn,e.label = true,nil
+            else
+              edits[tostring(n)] = nil
+            end
           end
         end
       end
@@ -506,7 +519,8 @@ function drawing.new(slot,session,recovery)
         assert(deleteRoom(n))
       end
       for n,r in pairs(rows) do
-        paintRoom(tx,a,k,r,edits[tostring(n)],recovered,adopt[n])
+        local e = edits[tostring(n)]
+        paintRoom(tx,a,k,r,e,recovered or e.withdrawn,adopt[n])
       end
       for _,e in pairs(c.edges) do
         local n,d,to = e[2],e[3],e[4]
@@ -532,8 +546,9 @@ function drawing.new(slot,session,recovery)
         local e = edits[tostring(n)]
         local text = r[10]
         if captions[n] then text = text=="" and captions[n] or text.." / "..captions[n] end
-        if recovered then
-          e.label = previous[tostring(n)] and previous[tostring(n)].label
+        if recovered or e.withdrawn then
+          if recovered then e.label = previous[tostring(n)] and previous[tostring(n)].label end
+          e.withdrawn = nil
           for d,w in pairs(e.costs or {}) do if directions[d] and nativeExit(n,d) then setExitWeight(n,d,w) end end
         end
         caption(tx,a,e,text)
@@ -572,9 +587,21 @@ function drawing.new(slot,session,recovery)
   end
 
   function view:withdraw(k)
-    if layers[k] then
-      install(k,{rooms={},edges={},pending={},revision="0",layout="0"})
+    if layers[k] and next(layers[k].rooms) then
+      install(k,{rooms={},edges={},pending={},revision="0",layout="0"},nil,nil,true)
       confirmed[k] = nil
+    end
+  end
+
+  -- Only Ready can withdraw a cached area across a reconnect. Never
+  -- interpret a missing page or an incomplete directory as a withdrawal.
+  function view:reconcile(mask)
+    self.withdrawn = {}
+    for i,k in ipairs({"school","midgaard","gloomy","lemmings","abyss"}) do
+      if math.floor(mask / 2^(i-1)) % 2 == 1 then
+        self.withdrawn[k] = true
+        self:withdraw(k)
+      end
     end
   end
 
@@ -587,6 +614,7 @@ function drawing.new(slot,session,recovery)
   end
 
   function view:commit(k,c)
+    assert(not (self.withdrawn and self.withdrawn[k]),"Drawing withdrawn")
     install(k,c)
     if self.current and type(self.hint)=="table" and self.hint.area==k then
       local pending = self.waiting
