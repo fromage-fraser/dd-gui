@@ -1,6 +1,11 @@
 local lfs = require "lfs"
 
 function dd_mapper_save_path()
+        if DD_GUI.map_trial then
+                local s = DD_GUI.MapSession
+                if s and s.active then return s.slot.file end
+                return nil
+        end
         return (getMudletHomeDir():gsub("\\", "/")) .. "/dragons_domain_mapper.dat"
 end
 
@@ -64,6 +69,7 @@ function DD_GUI.apply_mapper_theme()
 end
 
 function save_dd_mapper()
+        if DD_GUI.map_trial then return DD_GUI.MapSession and DD_GUI.MapSession.save() end
         if DD_GUI.mapper_load_error or DD_GUI.mapper_load_in_progress then return false end
         local saved, error_message = saveMap(dd_mapper_save_path())
         if not saved then
@@ -149,6 +155,7 @@ local function load_player_map()
 end
 
 function initialise_mapper()
+        if DD_GUI.map_trial then return DD_GUI.MapSession and DD_GUI.MapSession.bootstrap() end
         if DD_GUI.mapper_load_in_progress then return false end
         if DD_GUI.school_load_attempted then return DD_GUI.mapper_loaded == true end
         DD_GUI.school_load_attempted = true

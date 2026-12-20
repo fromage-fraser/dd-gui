@@ -1,6 +1,17 @@
 target = matches[2]
 map = map or {}
 
+if DD_GUI and DD_GUI.map_trial then
+  local session = DD_GUI.MapSession
+  if not session then return end
+  if target == "retry" then session.retry() return end
+  local recovery = target:match("^recover (%d%d%d%d%d%d%d%d)$")
+  if recovery then session.retry(recovery) return end
+  if target == "off" then session.disable()
+  elseif target == "on" then session.enable()
+  elseif not session.active then return end
+end
+
 if target == "on" then
   enableScript("GMCPMapper")
   cecho("<white>The Dragons Domain GMCPMapper is ON.<reset>\n")

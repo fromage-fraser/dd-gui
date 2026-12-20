@@ -121,6 +121,27 @@ link:../src/scripts/DD/MudSchool.lua[MudSchool.lua] holds the layout, one-way li
 
 *Recovery.* If loading or backing up fails, automatic map saving pauses for that session. Close Mudlet and keep a copy of the current file. To restore the backup, copy it to `dragons_domain_mapper.dat` in that profile before restarting. The restored map will be checked again at startup.
 
+=== Testing character maps in a disposable profile
+
+Ordinary profiles keep the mapper described above. We still need to review how to assign old maps and recover personal edits before anyone migrates. A shared map may contain work by several characters.
+
+The trial requires both a profile named `DD4-G01-<tag>` and a process environment variable `DD4_MAP_TEST_HOME` matching the full path returned by `getMudletHomeDir()` with forward slashes. Use letters, digits, hyphens or underscores in the tag. Use a separate Mudlet process and an empty, disposable profile with a local test server. Never use this switch on a player's profile. The trial can clear the resident native map, and Mudlet itself may create autosaves. Keep the test installation separate. Give each server a distinct, stable `DD4_MAP_INSTANCE`.
+
+link:../src/scripts/DD/MapSession.lua[MapSession.lua] waits for a valid `DDMap.Ready`. A visible `Room.Info` can arrive earlier, so it holds the latest one until the mapper and the owner are ready. A name change keeps the same map. Reusing a name gives the new character a fresh one. Missing identity leaves the map closed. A new owner, a disconnect or loss of sight stops queued movement and clears the previous view. Temporary players and MAPTEST use disposable maps. The trial cancels incoming area transfers until the receiver is ready. It sends no acknowledgements.
+
+link:../src/scripts/DD/MapStorage.lua[MapStorage.lua] first puts any existing resident work in `DD4Maps/v1/unassigned`. Every permanent owner gets a separate `DD4Maps/v1/<world>/<character>` directory under the profile. A writer lock guards the active slot. These directories separate characters in the GUI. Someone with access to the profile can still read them.
+
+Each save creates a numbered directory. `native.dat` holds the working map, including native edits. `personal.json` and `areas.json` keep separate data for personal annotations and server geography. They start empty. The trial doesn't extract old annotations or draw server geography. `manifest.json` appears last, after the files have been read back. On load we check identity, generation, sizes and checksums, then check the owner and generation inside the native map. Keep earlier generations during the trial and watch disk usage.
+
+If a save fails, leave Mudlet open. Fix the write problem and use `ddmap retry`. The next owner waits until the outgoing work is safe. If a load fails, preserve the whole directory before trying `ddmap recover 00000003` with the number of an earlier complete generation for that owner. A folder without a manifest is incomplete. Recovery never selects an unassigned map.
+
+To run link:../tests/map-session.lua[the native test], use an empty trial profile without the GUI installed. Start a loopback connection and run the following in Mudlet's Lua console, substituting your checkout path. It simulates messages and write failures. Close that disposable process and repeat in a fresh process with the same test profile to check the cold reopen.
+
+[source,lua]
+----
+assert(loadfile("C:/Games/dd-gui/tests/map-session.lua"))("C:/Games/dd-gui/")
+----
+
 === What gets mapped
 
 Use the room vnum as the identity, not the displayed name. `Room.Info` may include stable `area_id`, sector number/text, description, flags, tags, exit destinations, door states/names, movement costs, special exits and arrival metadata. Older payloads may give only direction and destination. The mapper stores DD4 metadata in native room/area user data (`dd_gui.*`); use `ddmap info` or the context menu's *Show DD4 room data* to inspect it.
