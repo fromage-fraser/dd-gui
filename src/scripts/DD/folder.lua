@@ -9,9 +9,13 @@ mudlet.mapper_script = true
 
 -- Mudlet builds without getPackageInfo() still need a reliable way to show
 -- the installed GUI version and decide whether bootstrap() may be reused.
-DD_GUI.package_version = "0.0.158"
+DD_GUI.package_version = "0.0.159"
 
 local profile_path = string.gsub(tostring(getMudletHomeDir() or ""), "\\", "/")
+-- Both the launcher and the disposable profile must opt in. Never infer
+-- participation from a server reply, a character name or a package update.
+DD_GUI.map_trial = profile_path:match("/profiles/DD4%-G01%-[%w_-]+$") ~= nil and
+        type(os.getenv) == "function" and os.getenv("DD4_MAP_TEST_HOME") == profile_path
 local package_path = profile_path .. "/DD_GUI"
 local content_path = profile_path .. "/DD_GUI_Content"
 local lfs = require "lfs"
@@ -88,6 +92,7 @@ local function quarantine_legacy_mapper_file(legacy_path)
 end
 
 function DD_GUI.quarantine_legacy_mapper_autosave()
+        if DD_GUI.map_trial then return false end
         local moved = quarantine_legacy_mapper_file(
                 profile_path .. "/map/autosave.dat"
         )
@@ -301,10 +306,12 @@ function DD_GUI.migrate_legacy_content()
                 "maps",
                 "mobs",
         }) do
-                copy_tree(
-                        package_path .. "/" .. directory,
-                        content_path .. "/" .. directory
-                )
+                if directory ~= "maps" or not DD_GUI.map_trial then
+                        copy_tree(
+                                package_path .. "/" .. directory,
+                                content_path .. "/" .. directory
+                        )
+                end
         end
         copy_file(
                 package_path .. "/custom_filelist.txt",
@@ -329,6 +336,7 @@ end
 
 function myScriptUninstalled(_, name)
         if name == "DD_GUI" then
+                if DD_GUI.map_trial and DD_GUI.MapSession then DD_GUI.MapSession.shutdown() end
                 if DD_GUI.Inspection then DD_GUI.Inspection:unload() end
                 DD_GUI.cancel_generic_mapper_cleanup()
                 if DD_GUI.unregister_data_refresh_handlers then

@@ -291,6 +291,9 @@ function build_compass()
   end
 
   function compass.send_movement(name, command)
+    local session = DD_GUI.map_trial and DD_GUI.MapSession
+    if DD_GUI.map_trial and not (session and session.active and session.located) then return end
+    local epoch = session and session.epoch
     local status = compass.door_status(name)
     local info = gmcp and gmcp.Room and gmcp.Room.Info
     if DD_GUI.room_withheld or (info and info.visibility == "visible") then
@@ -306,6 +309,7 @@ function build_compass()
       DD_GUI.note_exit_move(name)
       local pending = DD_GUI.pending_exit_move
       local function still_here()
+        if session and (session ~= DD_GUI.MapSession or session.epoch ~= epoch) then return false end
         local current = gmcp.Room.Info
         local now = DD_GUI.current_way(name)
         return pending and DD_GUI.pending_exit_move == pending and current and

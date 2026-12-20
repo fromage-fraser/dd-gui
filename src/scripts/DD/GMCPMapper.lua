@@ -31,6 +31,11 @@ function load_dd_mapper()
 
         DD_GUI.MapperState = DD_GUI.MapperState or {}
         local state = DD_GUI.MapperState
+        local session = DD_GUI.map_trial and DD_GUI.MapSession
+        local function locked()
+                return DD_GUI.map_trial and (not session or session ~= DD_GUI.MapSession or
+                        not session.active or not session.located)
+        end
         state.handlers = state.handlers or {}
         state.menu_events = state.menu_events or {}
         state.zoom_seen = state.zoom_seen or {}
@@ -1132,6 +1137,7 @@ function load_dd_mapper()
                 end
 
                 local quest = gmcp and gmcp.Char and gmcp.Char.Quest
+                if session and quest ~= session.quest then return end
                 if type(quest) ~= "table" then
                         return
                 end
@@ -1355,7 +1361,9 @@ function load_dd_mapper()
                         return
                 end
                 for index, command in ipairs(commands) do
+                        local epoch = session and session.epoch
                         tempTimer((index - 1) * 0.2, function()
+                                if locked() or (session and session.epoch ~= epoch) then return end
                                 if state.route == route and route.actions[route.index] == action then
                                         if not route_step_visible(action) then
                                                 stop_route("Speedwalk stopped. The exit has changed.")
@@ -1378,6 +1386,7 @@ function load_dd_mapper()
         end
 
         local function start_route(room_id)
+                if locked() then return false end
                 room_id = tonumber(room_id)
                 if not room_id or not roomExists(room_id) then
                         mapper_echo("That room is not mapped.", true)
@@ -1493,6 +1502,7 @@ function load_dd_mapper()
 
         function DD_GUI.mapper_set_exit_status(room_id, statuses, draw_doors,
                                                 complete, previous)
+                if locked() then return false end
                 room_id = tonumber(room_id)
                 if not room_id or type(statuses) ~= "table" then
                         return
@@ -1525,6 +1535,7 @@ function load_dd_mapper()
         end
 
         function DD_GUI.mapper_shift(direction)
+                if locked() then return false end
                 local short = short_direction(direction)
                 local vector = direction_vector(short)
                 local room_id = map.room_info and tonumber(map.room_info.vnum)
@@ -1546,6 +1557,7 @@ function load_dd_mapper()
         end
 
         function DD_GUI.mapper_fit_area()
+                if locked() then return false end
                 local area_id = map.room_info and room_area(tonumber(map.room_info.vnum))
                 if area_id and fit_area(area_id) then
                         centerview(map.room_info.vnum)
@@ -1555,6 +1567,7 @@ function load_dd_mapper()
         end
 
         function DD_GUI.mapper_show_room_details(room_id)
+                if locked() then return false end
                 room_id = tonumber(room_id) or (map.room_info and tonumber(map.room_info.vnum))
                 if not room_id or not roomExists(room_id) then
                         mapper_echo("No mapped room is available to inspect.", true)
@@ -1751,6 +1764,7 @@ function load_dd_mapper()
         end
 
         function DD_GUI.mapper_confirm_area_reset(area_id)
+                if locked() then return false end
                 local pending = state.pending_area_reset
                 if not pending or tonumber(pending.area_id) ~= tonumber(area_id) then
                         mapper_echo("That area reset confirmation has expired.", true)
@@ -1820,6 +1834,7 @@ function load_dd_mapper()
         end
 
         function DD_GUI.mapper_confirm_pending_area_reset()
+                if locked() then return false end
                 local pending = state.pending_area_reset
                 if not pending then
                         mapper_echo("There is no pending area reset.", true)
@@ -1829,6 +1844,7 @@ function load_dd_mapper()
         end
 
         local function handle_reset_area_menu()
+                if locked() then return false end
                 local rooms = selected_rooms()
                 local area_id, error_message = selected_area(rooms)
                 if not area_id then
@@ -1839,6 +1855,7 @@ function load_dd_mapper()
         end
 
         local function handle_mapper_menu(_, action)
+                if locked() then return false end
                 local rooms = selected_rooms()
                 if action == "fit" then
                         DD_GUI.mapper_fit_area()
@@ -1882,6 +1899,7 @@ function load_dd_mapper()
                         end
                 elseif action == "quest" then
                         local quest = gmcp and gmcp.Char and gmcp.Char.Quest
+                        if session and quest ~= session.quest then return end
                         local quest_room = type(quest) == "table" and tonumber(quest.room_vnum)
                         if quest_room and quest_room > 0 and roomExists(quest_room) then
                                 centerview(quest_room)
@@ -1940,6 +1958,7 @@ function load_dd_mapper()
         end
 
         local function audit_mapper()
+                if locked() then return false end
                 local area_count = 0
                 local room_count = 0
                 local overlap_count = 0
@@ -2034,6 +2053,7 @@ function load_dd_mapper()
         DD_GUI.mapper_audit = audit_mapper
 
         function DD_GUI.mapper_make_room()
+                if locked() then return false end
                 local info = normalise_room_info(gmcp and gmcp.Room and gmcp.Room.Info)
                 if not info then
                         mapper_echo("Current GMCP room data is incomplete.", true)
@@ -2050,6 +2070,7 @@ function load_dd_mapper()
         end
 
         function map.eventHandler(event, ...)
+                if locked() then return end
                 local args = {...}
                 if event == "gmcp.Room.Visibility" or event == "sysConnectionEvent" then
                         if event == "gmcp.Room.Visibility" and
@@ -2095,6 +2116,7 @@ function load_dd_mapper()
                                 save_dd_mapper()
                         end
                 elseif event == "gmcp.Char.Quest" then
+                        if session then session.quest = gmcp.Char and gmcp.Char.Quest end
                         clear_highlights()
                         refresh_quest_marker()
                 elseif event == "onMoveFail" then
@@ -2106,13 +2128,34 @@ function load_dd_mapper()
                 end
         end
 
-        state.handlers.visibility = registerAnonymousEventHandler("gmcp.Room.Visibility", "map.eventHandler")
-        state.handlers.room = registerAnonymousEventHandler("gmcp.Room.Info", "map.eventHandler")
+        if not DD_GUI.map_trial then
+                state.handlers.visibility = registerAnonymousEventHandler("gmcp.Room.Visibility", "map.eventHandler")
+                state.handlers.room = registerAnonymousEventHandler("gmcp.Room.Info", "map.eventHandler")
+                state.handlers.connection = registerAnonymousEventHandler("sysConnectionEvent", "map.eventHandler")
+        end
         state.handlers.shift = registerAnonymousEventHandler("shiftRoom", "map.eventHandler")
-        state.handlers.connection = registerAnonymousEventHandler("sysConnectionEvent", "map.eventHandler")
         state.handlers.quest = registerAnonymousEventHandler("gmcp.Char.Quest", "map.eventHandler")
         state.handlers.move_fail = registerAnonymousEventHandler("onMoveFail", "map.eventHandler")
 
+        if DD_GUI.map_trial then
+                if not session then return end
+                if session.active then configure() end
+                session.bind(function()
+                        stop_route()
+                        clear_pending_area_reset()
+                        state.quest_marker, state.zoom_seen, state.auto_fit_jobs = nil, {}, {}
+                        state.auto_fit_generation = state.auto_fit_generation + 1
+                        map.room_info, map.prev_info = {}, {}
+                        speedWalkPath, speedWalkDir = {}, {}
+                        if clearMapSelection then pcall(clearMapSelection) end
+                        if DD_GUI.clear_pending_exit_move then DD_GUI.clear_pending_exit_move() end
+                        if DD_GUI.exit_status_refresh_timer then pcall(killTimer, DD_GUI.exit_status_refresh_timer) end
+                        DD_GUI.exit_status_refresh_timer = nil
+                        DD_GUI.exit_status_by_room, DD_GUI.exit_status_room = {}, nil
+                        DD_GUI.exit_status_meta_by_room, DD_GUI.exit_status_text_by_room = {}, {}
+                end, configure)
+                return
+        end
         configure()
         if gmcp and gmcp.Room and type(gmcp.Room.Info) == "table" then
                 tempTimer(0.05, function()

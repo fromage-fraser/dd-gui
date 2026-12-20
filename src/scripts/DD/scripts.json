@@ -3,6 +3,12 @@
         "name": "folder"
   },
   {
+        "name": "MapStorage"
+  },
+  {
+        "name": "MapSession"
+  },
+  {
         "name": "AssetPaths"
   },
   {

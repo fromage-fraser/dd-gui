@@ -400,7 +400,10 @@ function DD_GUI.resume_room_view()
         gmcp.Room.Visibility = nil
         if DD_GUI.room_withheld then
                 DD_GUI.room_withheld = false
-                if DD_GUI.Mapper and DD_GUI.Mapper.show then DD_GUI.Mapper:show() end
+                if DD_GUI.Mapper and DD_GUI.Mapper.show and
+                   (not DD_GUI.map_trial or (DD_GUI.MapSession and DD_GUI.MapSession.active)) then
+                        DD_GUI.Mapper:show()
+                end
                 if update_travel then update_travel() end
         end
         return true
@@ -465,6 +468,8 @@ function DD_GUI.mark_pending_exit_failed(state)
 end
 
 function DD_GUI.refresh_exit_status_from_gmcp(preserve_text_overrides)
+        if DD_GUI.map_trial and not (DD_GUI.MapSession and DD_GUI.MapSession.active
+                and DD_GUI.MapSession.located) then return end
         local info = gmcp and gmcp.Room and gmcp.Room.Info
         local room_id = type(info) == "table" and tonumber(info.vnum)
         if not room_id then
