@@ -72,7 +72,8 @@ function pins.upgrade(edits)
   end
 end
 
-local panel, parent, last, resize, collapsed, displayed
+local panel, parent, last, resize, displayed
+local collapsed = true
 function pins.hide()
   if not last then return end
   last,displayed = nil,nil
@@ -201,7 +202,6 @@ function pins.refresh(n)
     },box)
     panel:setClickCallback(pins.toggle)
   end
-  if collapsed==nil then collapsed = width<300 or height<175 end
   if collapsed then
     last = key
     mapper:resize("96%","-23px")
