@@ -24,6 +24,9 @@
     "name": "FrameGrid"
   },
   {
+    "name": "RoomFade"
+  },
+  {
     "name": "CompassExits"
   },
   {

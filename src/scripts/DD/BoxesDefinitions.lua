@@ -159,6 +159,7 @@ local function raise_data_surfaces()
                 raise_widget(widget)
         end
 
+        if DD_GUI.RoomFade then DD_GUI.RoomFade:raise() end
         if DD_GUI.Inspection then DD_GUI.Inspection:raise() end
         if DD_GUI and DD_GUI.PortraitConditionIcons then
                 for _, state in pairs(DD_GUI.PortraitConditionIcons) do
@@ -493,6 +494,7 @@ end
 DD_GUI.ensure_panel_outline = ensure_panel_outline
 
 function define_boxes()
+        if DD_GUI.RoomFade then DD_GUI.RoomFade:reset() end
         -- The shared frame layer owns all major panel edges. Keeping the
         -- content surfaces borderless prevents double lines at every join.
         local box_css = panel_without_outline_css()

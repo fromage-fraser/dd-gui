@@ -53,6 +53,7 @@ function update_enemy()
                         DD_GUI.cancel_enemy_combat_pulse()
                 end
                 DD_GUI.enemy_panel_mode = "combat"
+                if DD_GUI.RoomFade then DD_GUI.RoomFade:cancel("travel") end
                 local room = gmcp.Room and gmcp.Room.Info
                 if type(room) == "table" and room.vnum ~= nil then
                         DD_GUI.enemy_panel_room_vnum = tostring(room.vnum)

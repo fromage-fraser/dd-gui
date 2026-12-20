@@ -386,7 +386,15 @@ function DD_GUI.pause_room_view()
         clear_pending_exit_move()
         DD_GUI.exit_status_room = nil
         if compass and compass.refresh_way_labels then compass.refresh_way_labels() end
-        if DD_GUI.Mapper and DD_GUI.Mapper.hide then DD_GUI.Mapper:hide() end
+        local mapper = DD_GUI.Mapper
+        if mapper and mapper.hide then
+                local function hide()
+                        if DD_GUI.room_withheld and DD_GUI.Mapper == mapper then mapper:hide() end
+                        local session = DD_GUI.map_trial and DD_GUI.MapSession
+                        if session and session.finishBlackout then session.finishBlackout() end
+                end
+                if DD_GUI.RoomFade then DD_GUI.RoomFade:darken("map", hide) else hide() end
+        end
         if update_travel then update_travel() end
 end
 
@@ -403,6 +411,7 @@ function DD_GUI.resume_room_view()
                 if DD_GUI.Mapper and DD_GUI.Mapper.show and
                    (not DD_GUI.map_trial or (DD_GUI.MapSession and DD_GUI.MapSession.active)) then
                         DD_GUI.Mapper:show()
+                        if DD_GUI.RoomFade then DD_GUI.RoomFade:reveal("map") end
                 end
                 if update_travel then update_travel() end
         end
