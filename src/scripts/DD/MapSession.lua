@@ -54,18 +54,30 @@ local function detach()
         end
 end
 
-local function retire()
+local function finishDetach()
+        session.finishBlackout = nil
+        hide()
+        if session.blocked then return false end
+        local ok, err = pcall(detach)
+        if not ok then return freeze(err) end
+        return true
+end
+
+local function retire(blackout)
         session.epoch = session.epoch + 1
         if identity then session.retired[identity.session] = true end
         identity, pending, session.active, session.quest = nil, nil, false, nil
         session.located = false
         DD_GUI.mapper_loaded = false
-        hide()
         if resetMapper then resetMapper() end
-        if session.blocked then return false end
-        local ok, err = pcall(detach)
-        if not ok then return freeze(err) end
-        return true
+        -- Only a loss of sight may leave the old drawing on screen briefly.
+        -- A new login or a disconnect always detaches it straight away.
+        if blackout and session.slot and DD_GUI.RoomFade and DD_GUI.Mapper and DD_GUI.pause_room_view then
+                session.finishBlackout = finishDetach
+                DD_GUI.pause_room_view()
+                return
+        end
+        return finishDetach()
 end
 
 function session.save()
@@ -109,7 +121,10 @@ local function activate(recovery)
         end
         session.slot, session.active = slot, true
         DD_GUI.mapper_loaded = true
-        if DD_GUI.Mapper and not DD_GUI.room_withheld then DD_GUI.Mapper:show() end
+        if DD_GUI.Mapper and not DD_GUI.room_withheld then
+                DD_GUI.Mapper:show()
+                if DD_GUI.RoomFade then DD_GUI.RoomFade:reveal("map") end
+        end
         deliverRoom()
         return true
 end
@@ -163,6 +178,7 @@ local function ready()
                 return
         end
         if session.retired[r.session] then return end
+        if session.finishBlackout then finishDetach() end
         if identity then
                 if r.session == identity.session then
                         if identity.world ~= r.world or identity.character ~= r.character or
@@ -203,7 +219,8 @@ on("gmcp.Room.Info", function()
         deliverRoom()
 end)
 on("gmcp.Room.Visibility", function()
-        if gmcp.Room.Visibility and gmcp.Room.Visibility.visible == false then retire() end
+        if gmcp.Room.Visibility and gmcp.Room.Visibility.visible == false and
+           not session.finishBlackout then retire(true) end
 end)
 on("sysConnectionEvent", function()
         retire()

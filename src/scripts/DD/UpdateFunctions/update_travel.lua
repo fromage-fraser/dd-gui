@@ -14,12 +14,16 @@ function update_travel()
             if DD_GUI.cancel_enemy_defeat_transition then DD_GUI.cancel_enemy_defeat_transition() end
             if DD_GUI.set_enemy_hitpoints_visible then DD_GUI.set_enemy_hitpoints_visible(false) end
             DD_GUI.enemy_panel_mode = "paused"
-            if EnemyInfoConsole then EnemyInfoConsole:clear() end
-            if EnemyConsole then EnemyConsole:clear() end
-            if EnemyTPConsoleTop then
-                    EnemyTPConsoleTop:clear()
-                    EnemyTPConsoleTop:hide()
+            local function hide()
+                    if DD_GUI.enemy_panel_mode ~= "paused" then return end
+                    if EnemyInfoConsole then EnemyInfoConsole:clear() end
+                    if EnemyConsole then EnemyConsole:clear() end
+                    if EnemyTPConsoleTop then
+                            EnemyTPConsoleTop:clear()
+                            EnemyTPConsoleTop:hide()
+                    end
             end
+            if DD_GUI.RoomFade then DD_GUI.RoomFade:darken("travel", hide) else hide() end
             return
     end
     if type(vitals) ~= "table" or type(room) ~= "table" or (tonumber(room.vnum) or 0) <= 0 then
@@ -247,6 +251,7 @@ function update_travel()
             ..string.format("<white>Room flags: <ansi_white>%s",
             room_flags_text)
             )
+            if DD_GUI.RoomFade then DD_GUI.RoomFade:reveal("travel") end
             if DD_GUI.Inspection then DD_GUI.Inspection:raise() end
     end
 end

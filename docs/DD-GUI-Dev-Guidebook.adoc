@@ -159,6 +159,14 @@ Starting with DD_GUI 0.0.158, check the `visibility` field before using the lega
 * `gmcp.Room.Visibility` with `visible` set to false pauses tracking. `CompassExits.lua` clears the current snapshot, hides the mapper and cancels pending clicks. `GMCPMapper.lua` stops the route. `update_travel.lua` hides the room picture but keeps the combat panel available. The next valid `Room.Info` restores tracking. Never create a placeholder room at zero.
 * Click a mapped destination to walk there. DD4 checks each step, even with `ddmap fast` selected. The only automatic portal commands are the three printed on the Mud School map. If a destination is unconfirmed, the route stops. You can still try the direction yourself.
 
+=== How the room fades
+
+link:../src/scripts/DD/RoomFade.lua[RoomFade.lua] darkens both panels when the room becomes unavailable. Sleep, blindness and darkness all use the same signal. Tracking and pending movement stop immediately. Only the last rendered view lingers. The map and travel picture, including the room text, take about 0.36 seconds to reach black. Each fades back over 0.45 seconds once its content is ready. A quick reversal starts at the shade already on screen.
+
+The two covers sit inside the panel edges. Combat cancels the travel cover so an opponent and the health gauge remain visible. Inspection art stays above the cover. A new character session detaches the previous map before opening another. Never delay a change of owner for an animation.
+
+Run `lua tests/room-fade.lua` for timing, reversals, interruptions and cleanup. In Mudlet, check an ordinary room, a quick wake-up, a change of room while blind and combat starting or ending during darkness. Look for a flash just as the panels reappear. Qt treats an alpha value of 1 as fully opaque in this style, so the fade skips that value.
+
 === From a closed door to a keypress
 
 . Both the mouse and keypad use link:../src/scripts/DD/compass.resize.lua[the compass]. Open or unknown sends `east`. Closed adds `open east` first. Locked adds `unlock east` before that. Check the same room and exit again before each delayed command.
