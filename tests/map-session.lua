@@ -65,11 +65,14 @@ local legacy=home.."/dragons_domain_mapper.dat"
 local autosave=home.."/map/autosave.dat"
 local marker=home.."/completed-g01"
 if lfs.attributes(marker) then
+ -- Mudlet can load its own autosave before the package starts.
+ local resident = table.size(getRooms())
  local s=boot()
- assert(not next(getRooms()))
+ assert(not s.active and not dd_mapper_save_path() and table.size(getRooms())==resident)
  room(3001)
  ready("a","b","1")
  checkA(s)
+ assert(not roomExists(8001) and not roomExists(8003))
  s.shutdown()
  assert(not next(getRooms()))
  return "Cold reopen passed"
@@ -86,10 +89,8 @@ local first,second=bytes(legacy),bytes(autosave)
 assert(addRoom(8003))
 assert(openMapWidget())
 local s=boot()
-assert(not next(getRooms()) and not dd_mapper_save_path() and not save_dd_mapper())
-assert(loadMap(s.residentBackup))
-assert(table.size(getRooms())==40 and roomExists(8003) and getRoomUserData(8001,note)=="unassigned")
-assert(deleteMap())
+assert(roomExists(8003) and not dd_mapper_save_path() and not save_dd_mapper())
+assert(not s.residentBackup and not lfs.attributes(home.."/DD4Maps"))
 assert(bytes(legacy)==first and bytes(autosave)==second)
 assert(not DD_GUI.quarantine_legacy_mapper_autosave())
 assert(not DD_GUI.mapper_make_room() and not map.speedwalk(3701))
@@ -100,14 +101,14 @@ raiseEvent("sysProtocolEnabled","GMCP")
 assert(sent[#sent]=='Core.Supports.Add ["DDMap 1"]')
 ready("x","b","1")
 ready("a","b","1","test",false)
-assert(not s.active and not next(getRooms()))
+assert(not s.active and roomExists(8003) and not s.residentBackup)
 gmcp.Char.Base={name="Example"}
 room(3002)
 room(3001)
 assert(not roomExists(3001))
 ready("a","b","1")
 assert(s.active and s.located and roomExists(3001) and not roomExists(3002),s.blocked)
-assert(not roomExists(8001) and not roomExists(8003))
+assert(not roomExists(8001) and not roomExists(8003) and s.residentBackup)
 assert(setRoomUserData(3001,note,"A"))
 s.slot.personal["3001"]={text="A"}
 s.slot.areas.midgaard={revision="18446744073709551612"}
@@ -179,6 +180,7 @@ room(3001)
 ready("a","b","7")
 assert(not roomExists(3011))
 checkA(s)
+local residentBackup=s.residentBackup
 local old=s
 s=boot()
 assert(not s.active and not old.active and not next(getRooms()))
@@ -246,5 +248,8 @@ assert(save_dd_mapper())
 assert(bytes(fileA)==original and bytes(legacy)==first and bytes(autosave)==second)
 raiseEvent("sysDisconnectionEvent")
 assert(not s.active and not next(getRooms()))
+assert(loadMap(s.residentBackup or residentBackup))
+assert(table.size(getRooms())==40 and roomExists(8003) and getRoomUserData(8001,note)=="unassigned")
+assert(deleteMap())
 put(marker,"passed")
 return "Isolation, movement, reload and recovery passed"
