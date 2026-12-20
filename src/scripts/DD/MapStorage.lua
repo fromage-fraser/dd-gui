@@ -188,3 +188,54 @@ function store.save(slot)
         assert(os.rename(dir .. "/pending", dir .. "/manifest.json"))
         slot.file = native(dir)
 end
+
+-- A normal arrival writes only the changed area. The last complete native
+-- checkpoint plus later, sealed records can reproduce the drawing after a crash.
+local function changes(slot)
+        return directory(slot.path .. "/updates")
+end
+
+local function unpackChange(slot, name, file)
+        local data = read(file)
+        local check, body = data:match("^([%x%-]+)\n(.*)$")
+        assert(check and fingerprint(body) == check, "Damaged area update")
+        local record = yajl.to_value(body)
+        assert(record.version == 1 and record.generation == name and record.owner == slot.owner,
+                "Area update belongs to another map")
+        return record.data
+end
+
+function store.replay(slot, recovery, apply)
+        if not slot.path then return end
+        local root = changes(slot)
+        local all, last = generations(root)
+        slot.sequence = last
+        local mark = slot.areas.through or 0
+        assert(mark <= last, "Incomplete map history")
+        if not recovery then
+                for _, name in ipairs(all) do
+                        if tonumber(name) > mark then
+                                apply(unpackChange(slot, name, root .. "/" .. name .. "/manifest.json"))
+                        end
+                end
+        end
+        slot.areas.through = last
+end
+
+function store.stage(slot, change)
+        if not slot.path then return function() end end
+        assert(slot.lock and getMapUserData(key) == slot.owner, "Wrong map owner")
+        slot.sequence = slot.sequence + 1
+        assert(slot.sequence <= 99999999)
+        local name = ("%08d"):format(slot.sequence)
+        local dir = changes(slot) .. "/" .. name
+        assert(lfs.mkdir(dir))
+        local file = dir .. "/pending"
+        local body = yajl.to_string(envelope(slot, name, change))
+        write(file, fingerprint(body) .. "\n" .. body)
+        unpackChange(slot, name, file)
+        return function()
+                assert(os.rename(file, dir .. "/manifest.json"))
+                slot.areas.through = slot.sequence
+        end
+end

@@ -5,17 +5,19 @@ if not DD_GUI.map_trial then return end
 local old = DD_GUI.MapSession
 if old then old.shutdown() end
 local store = DD_GUI.MapStorage
+local updates = DD_GUI.MapDrawing and DD_GUI.MapReceiver
 local session = {
         epoch = old and old.epoch or 0,
         retired = old and old.retired or {},
         blocked = old and old.blocked,
+        reopen = old and old.reopen,
         slot = old and old.slot,
 }
 DD_GUI.MapSession = session
 
 local handlers = {}
 local started, bound, offline, disabled = false, false, false, false
-local identity, pending, resetMapper, configureMapper
+local identity, pending, resetMapper, configureMapper, missed
 local function hide()
         if DD_GUI.Mapper then DD_GUI.Mapper:hide() end
         if closeMapWidget then pcall(closeMapWidget) end
@@ -28,7 +30,15 @@ end
 
 hide()
 
+local function closeUpdates()
+        if session.receiver then session.receiver.close() end
+        if session.view then session.view:close() end
+        if session.timer then killTimer(session.timer) end
+        session.view, session.receiver, session.timer = nil,nil,nil
+end
+
 local function freeze(err)
+        closeUpdates()
         session.active, session.located = false, false
         session.epoch = session.epoch + 1
         session.blocked = tostring(err)
@@ -47,8 +57,9 @@ end
 -- Leave the resident map and its lock in place if the checkpoint fails.
 local function detach()
         if session.slot then
-                store.save(session.slot)
+                if not session.reopen then store.save(session.slot) end
                 clearMap()
+                session.reopen = nil
                 store.close(session.slot)
                 session.slot = nil
         end
@@ -64,9 +75,11 @@ local function finishDetach()
 end
 
 local function retire(blackout)
+        closeUpdates()
         session.epoch = session.epoch + 1
         if identity then session.retired[identity.session] = true end
         identity, pending, session.active, session.quest = nil, nil, false, nil
+        missed = nil
         session.located = false
         DD_GUI.mapper_loaded = false
         if resetMapper then resetMapper() end
@@ -87,9 +100,51 @@ function session.save()
         return true
 end
 
+function session.checkpoint()
+        if not updates then return session.save() end
+        if not session.slot or not session.slot.path then return end
+        if session.timer then killTimer(session.timer) end
+        session.timer = tempTimer(60,function()
+                session.timer = nil
+                if session.active and session.slot.path then session.save() end
+        end)
+end
+
+function session.rebuildRequired()
+        if session.slot and not session.slot.path then
+                retire()
+                sendGMCP("DDMap.Hello {}")
+        else
+                session.reopen = true
+                freeze("Could not restore the native drawing. Reopen the last verified map.")
+        end
+end
+
+local function send(kind,id,handle)
+        if not identity or not session.active then return end
+        sendGMCP("DDMap."..kind.." "..yajl.to_string({session=identity.session,id=id,handle=handle}))
+end
+
+function session.command(target)
+        local v = session.view
+        if not v then return end
+        local k = target:match("^get ([a-z0-9_-]+)$")
+        if target=="refresh" then send("Get")
+        elseif target=="list" then v.listRequested=true send("List")
+        elseif k then
+                if v.handles and v.handles[k] then send("Get",nil,v.handles[k])
+                else cecho("<yellow>Run ddmap list to see available areas.<reset>\n") end
+        elseif target=="follow" and v.current then v:follow(v.current.vnum)
+        elseif target=="conflicts" then
+                for n,area in pairs(v.conflicts) do echo(tostring(n).." ("..area..")\n") end
+        else return false end
+        return true
+end
+
 local function deliverRoom()
         if not session.active or not bound or not pending then return end
         local room = pending
+        if session.timer then session.checkpoint() end
         pending = nil
         if gmcp.Room and gmcp.Room.Info == room then
                 session.located = true
@@ -101,7 +156,7 @@ local function deliverRoom()
 end
 
 local function activate(recovery)
-        if not started or not identity or session.blocked or session.active then return end
+        if not started or not identity or session.blocked or session.active or (updates and not bound) then return end
         -- A user can open another native map while waiting for login.
         if next(getRooms()) then
                 local saved, path = pcall(store.preserve)
@@ -113,6 +168,10 @@ local function activate(recovery)
                 slot = store.open(identity)
                 store.load(slot, recovery)
                 if configureMapper then configureMapper() end
+                if updates then
+                        session.view = DD_GUI.MapDrawing.new(slot,session,recovery)
+                        session.receiver = updates.new(identity.session,session.view,send)
+                end
         end)
         if not ok then
                 store.close(slot)
@@ -120,6 +179,7 @@ local function activate(recovery)
                 return freeze(err)
         end
         session.slot, session.active = slot, true
+        if missed then missed = nil send("Get") end
         DD_GUI.mapper_loaded = true
         if DD_GUI.Mapper and not DD_GUI.room_withheld then
                 DD_GUI.Mapper:show()
@@ -146,6 +206,7 @@ end
 function session.bind(reset, configure)
         bound, resetMapper, configureMapper = true, reset, configure
         if not session.active then hide() end
+        if updates then activate() end
         deliverRoom()
 end
 
@@ -201,13 +262,25 @@ on("gmcp.DDMap.Ready", ready)
 on("gmcp.DDMap.Reset", function()
         if gmcp.DDMap and current(gmcp.DDMap.Reset) then retire() end
 end)
-on("gmcp.DDMap.Begin", function()
-        -- G02 will receive geography. Never acknowledge unsaved pages.
-        local packet = gmcp.DDMap and gmcp.DDMap.Begin
-        if current(packet) and store.token(packet.id) then
-                sendGMCP("DDMap.Cancel " .. yajl.to_string({session = identity.session, id = packet.id}))
+if updates then
+        for _,kind in ipairs({"Begin","Page","End","Delta","Cancel","Unavailable"}) do
+                on("gmcp.DDMap."..kind,function()
+                        if session.active and session.receiver and gmcp.DDMap then
+                                session.receiver.packet(kind,gmcp.DDMap[kind])
+                        elseif kind=="Begin" and gmcp.DDMap and current(gmcp.DDMap.Begin) then
+                                missed = true
+                        end
+                end)
         end
-end)
+else
+        on("gmcp.DDMap.Begin", function()
+                -- If an older package lacks the receiver, cancel unsaved pages.
+                local packet = gmcp.DDMap and gmcp.DDMap.Begin
+                if current(packet) and store.token(packet.id) then
+                        sendGMCP("DDMap.Cancel " .. yajl.to_string({session = identity.session, id = packet.id}))
+                end
+        end)
+end
 on("gmcp.Room.Info", function()
         if offline or disabled then return end
         local room = gmcp.Room and gmcp.Room.Info
@@ -239,7 +312,7 @@ end)
 local function subscribe(refresh)
         if disabled then return end
         offline = false
-        sendGMCP('Core.Supports.Add ["DDMap 1"]')
+        sendGMCP(updates and 'Core.Supports.Add ["DDMap 1","DDMap.Delta 1"]' or 'Core.Supports.Add ["DDMap 1"]')
         if refresh then sendGMCP("DDMap.Hello {}") end
 end
 on("sysProtocolEnabled", function(_, protocol)

@@ -678,8 +678,8 @@ function load_dd_mapper()
                 return ""
         end
 
-        local function set_room_metadata(info, area_id)
-                pcall(setRoomName, info.vnum, info.name)
+        local function set_room_metadata(info, area_id, edit)
+                if not edit or not edit.private.name then pcall(setRoomName, info.vnum, info.name) end
                 pcall(setRoomArea, info.vnum, area_id)
 
                 local changed = false
@@ -707,9 +707,10 @@ function load_dd_mapper()
                 end
 
                 local terrain = terrain_types[info.sector]
-                if terrain and type(setRoomEnv) == "function" then
+                if terrain and type(setRoomEnv) == "function" and not (edit and edit.private.env) then
                         pcall(setRoomEnv, info.vnum, terrain.id)
-                        if type(setCustomEnvColor) == "function" then
+                        if type(setCustomEnvColor) == "function" and
+                           not (session and DD_GUI.MapDrawing and getCustomEnvColorTable()[terrain.id]) then
                                 pcall(setCustomEnvColor, terrain.id, terrain.r, terrain.g, terrain.b, 255)
                         end
                 end
@@ -732,7 +733,7 @@ function load_dd_mapper()
                 end
         end
 
-        local function sync_room_exits(info, created)
+        local function sync_room_exits(info, created, edit)
                 local previous = {}
                 local previous_serialised = ""
                 local changed = false
@@ -792,7 +793,9 @@ function load_dd_mapper()
                         end
                         if exit.cost and type(setExitWeight) == "function" then
                                 local cost_weight = math.max(0, math.floor(exit.cost) - 1)
-                                pcall(setExitWeight, info.vnum, direction, cost_weight)
+                                if not edit or not edit.private["weight."..direction] then
+                                        pcall(setExitWeight, info.vnum, direction, cost_weight)
+                                end
                                 changed = set_mapper_user_data(
                                         info.vnum, "dd_gui.exit_cost." .. direction, exit.cost
                                 ) or changed
@@ -887,7 +890,7 @@ function load_dd_mapper()
                 return changed
         end
 
-        local function apply_room_semantics(info)
+        local function apply_room_semantics(info, edit, field)
                 if not map.configs.dd_room_symbols or type(setRoomChar) ~= "function" then
                         return false
                 end
@@ -927,6 +930,11 @@ function load_dd_mapper()
                         existing = ok and tostring(value or "") or ""
                 end
 
+                local autoInk = true
+                if edit then
+                        autoInk = field(edit,"ink",{getRoomCharColor(info.vnum)})
+                        if not field(edit,"symbol",existing) then return false end
+                end
                 local owned = false
                 if type(getRoomUserData) == "function" then
                         local ok, value = dd_mapper_call(getRoomUserData, info.vnum, "dd_gui.symbol")
@@ -945,7 +953,7 @@ function load_dd_mapper()
                 local changed = false
                 if existing == "" or owned then
                         pcall(setRoomChar, info.vnum, symbol)
-                        if type(setRoomCharColor) == "function" then
+                        if autoInk and type(setRoomCharColor) == "function" then
                                 local colours = {
                                         ["!"] = {220, 40, 45},
                                         Q = {210, 170, 45}, B = {80, 180, 220},
@@ -960,6 +968,40 @@ function load_dd_mapper()
                         changed = set_mapper_user_data(info.vnum, "dd_gui.symbol", symbol) or changed
                 end
                 return changed or existing ~= symbol
+        end
+
+        if session then
+                session.environment = function(sector,shade)
+                        local t = terrain_types[sector] or terrain_types[0]
+                        if shade==0 then return t.id end
+                        local id = 400+t.id
+                        if not getCustomEnvColorTable()[id] then
+                                setCustomEnvColor(id,math.floor(t.r*.8+35),math.floor(t.g*.8+23),
+                                        math.floor(t.b*.8+8),255)
+                        end
+                        return id
+                end
+                session.liveFields = function(info,edit,field)
+                        local n = info.vnum
+                        apply_room_semantics(info,edit,field)
+                        edit.symbol,edit.ink = getRoomChar(n),{getRoomCharColor(n)}
+                        set_mapper_user_data(n,"dd_gui.map.current_name",info.name)
+                        local weights,exits = getExitWeights(n),getRoomExits(n)
+                        for d,way in pairs(info.exits) do
+                                local dest = exits[long_direction(d)]
+                                if not dest and not way.blocked then setExitStub(n,d,true) end
+                                if way.cost and dest and dest==way.to then
+                                        local weight = math.max(0,math.floor(way.cost)-1)
+                                        local key = "weight."..d
+                                        if edit[key]==nil then edit[key]=0 end
+                                        if field(edit,key,weights[d] or 0) then
+                                                setExitWeight(n,d,weight)
+                                                edit[key] = weight
+                                        end
+                                        set_mapper_user_data(n,"dd_gui.exit_cost."..d,way.cost)
+                                end
+                        end
+                end
         end
 
         local function arrival_is_spatial(arrival)
@@ -1037,6 +1079,8 @@ function load_dd_mapper()
                         return false
                 end
 
+                if session and session.view and (session.view.ids[from_room] or
+                        getRoomUserData(from_room,"dd_gui.map.local")~="1") then return false end
                 local checked = false
                 if type(getRoomExits) == "function" then
                         local exits_ok, exits = dd_mapper_call(getRoomExits, from_room)
@@ -1070,6 +1114,12 @@ function load_dd_mapper()
         end
 
         local function reconcile_room(info)
+                if session and session.view then
+                        local handled, marker = session.view:live(info,gmcp.Room.Info.map)
+                        if handled then return false,false,marker end
+                end
+                local edit, field
+                if session and session.view then edit, field = session.view:localEdit(info.vnum) end
                 local created = not roomExists(info.vnum)
                 local metadata_changed = false
                 local area_id = area_id_for(info)
@@ -1079,13 +1129,22 @@ function load_dd_mapper()
 
                 if created then
                         create_room(info, area_id)
+                        if session and session.view then setRoomUserData(info.vnum,"dd_gui.map.local","1") end
                 else
-                        metadata_changed = set_room_metadata(info, area_id)
+                        metadata_changed = set_room_metadata(info, area_id, edit)
                 end
 
-                local exits_changed = sync_room_exits(info, created)
+                if session and session.view then
+                        for _,way in pairs(info.exits) do
+                                if way.to and roomExists(way.to) and getRoomUserData(way.to,"dd_gui.map.local")~="1" then
+                                        way.to = nil
+                                end
+                        end
+                end
+                local exits_changed = sync_room_exits(info, created, edit)
                 local arrival_link_changed = sync_arrival_link(info)
-                local semantics_changed = apply_room_semantics(info)
+                local semantics_changed = apply_room_semantics(info, edit, field)
+                if edit then session.view:remember(info.vnum, edit) end
                 return created or metadata_changed or exits_changed or
                         arrival_link_changed or semantics_changed, created
         end
@@ -1318,6 +1377,8 @@ function load_dd_mapper()
         -- Check each step against what the character can see right now.
         -- A remembered link alone isn't permission to walk it automatically.
         local function route_step_visible(action)
+                if session and session.view and not session.view:canWalk(action.from,
+                        short_direction(action.direction),action.to) then return false end
                 if DD_GUI.room_withheld then return false end
                 local info = gmcp and gmcp.Room and gmcp.Room.Info
                 if not info or info.visibility ~= "visible" then return true end
@@ -1444,6 +1505,11 @@ function load_dd_mapper()
                         local from = path[index]
                         local to = path[index + 1]
                         if from and to then
+                                if session and session.view and not session.view:canWalk(from,
+                                        short_direction(direction),to) then
+                                        mapper_echo("That direction hasn't been confirmed yet.",true)
+                                        return false
+                                end
                                 table.insert(actions, {
                                         from = from,
                                         to = to,
@@ -1502,6 +1568,7 @@ function load_dd_mapper()
 
         function DD_GUI.mapper_set_exit_status(room_id, statuses, draw_doors,
                                                 complete, previous)
+                if session and session.view and session.view.waiting then return false end
                 if locked() then return false end
                 room_id = tonumber(room_id)
                 if not room_id or type(statuses) ~= "table" then
@@ -1535,6 +1602,7 @@ function load_dd_mapper()
         end
 
         function DD_GUI.mapper_shift(direction)
+                if session and session.view and session.view.waiting then return false end
                 if locked() then return false end
                 local short = short_direction(direction)
                 local vector = direction_vector(short)
@@ -1584,6 +1652,11 @@ function load_dd_mapper()
                 mapper_echo("Room " .. tostring(room_id) .. ": " .. tostring(name))
 
                 local data = {}
+                if session and session.view then
+                        local k = session.view.ids[room_id]
+                        local row = k and session.view.layers[k].rooms[room_id]
+                        if row and row[8] ~= name then mapper_echo("Drawing name: "..row[8]) end
+                end
                 if type(getAllRoomUserData) == "function" then
                         local ok, value = dd_mapper_call(getAllRoomUserData, room_id)
                         if ok and type(value) == "table" then
@@ -1675,6 +1748,10 @@ function load_dd_mapper()
         end
 
         local function request_area_reset(area_id)
+                if session and session.view and session.view:managedArea(area_id) then
+                        mapper_echo("Use ddmap refresh for the drawing or ddmap follow to unpin your room.",true)
+                        return false
+                end
                 if type(deleteArea) ~= "function" and type(deleteRoom) ~= "function" then
                         mapper_echo("This Mudlet version cannot remove mapped areas.", true)
                         return false
@@ -1764,6 +1841,10 @@ function load_dd_mapper()
         end
 
         function DD_GUI.mapper_confirm_area_reset(area_id)
+                if session and session.view and session.view:managedArea(area_id) then
+                        mapper_echo("Use ddmap refresh for the drawing or ddmap follow to unpin your room.",true)
+                        return false
+                end
                 if locked() then return false end
                 local pending = state.pending_area_reset
                 if not pending or tonumber(pending.area_id) ~= tonumber(area_id) then
@@ -1869,6 +1950,8 @@ function load_dd_mapper()
                         end
                 elseif action == "details" then
                         DD_GUI.mapper_show_room_details(rooms[1])
+                elseif action == "follow" and session and session.view then
+                        for _,n in ipairs(rooms) do session.view:follow(n) end
                 elseif action == "avoid" or action == "allow" then
                         for _, room_id in ipairs(rooms) do
                                 if action == "avoid" then
@@ -1878,6 +1961,9 @@ function load_dd_mapper()
                                                 old_weight = ok and tonumber(value) or 1
                                         end
                                         if type(setRoomUserData) == "function" then
+                                                if getRoomUserData and getRoomUserData(room_id,"dd_gui.avoid")=="1" then
+                                                        old_weight = tonumber(getRoomUserData(room_id,"dd_gui.avoid_weight")) or 1
+                                                end
                                                 pcall(setRoomUserData, room_id, "dd_gui.avoid_weight", tostring(old_weight))
                                         end
                                         pcall(setRoomWeight, room_id, 100)
@@ -1942,6 +2028,9 @@ function load_dd_mapper()
                         {"avoid", "Avoid selected rooms"},
                         {"allow", "Allow selected rooms"},
                 }
+                if session and DD_GUI.MapDrawing then
+                        entries[#entries+1] = {"follow","Follow official position"}
+                end
                 for _, entry in ipairs(entries) do
                         pcall(removeMapEvent, "DD_GUI.Mapper." .. entry[1])
                         pcall(addMapEvent, "DD_GUI.Mapper." .. entry[1],
@@ -2034,9 +2123,22 @@ function load_dd_mapper()
                 end
         end
 
+        if session then
+                session.stopWalk = function(k)
+                        if not state.route or not session.view then return end
+                        for _,step in ipairs(state.route.actions or {}) do
+                                if session.view.ids[step.from]==k or session.view.ids[step.to]==k then
+                                        stop_route("The map changed along your route.")
+                                        return
+                                end
+                        end
+                end
+        end
+
         local function configure()
                 for _, terrain in pairs(terrain_types) do
-                        if type(setCustomEnvColor) == "function" then
+                        if type(setCustomEnvColor) == "function" and
+                           not (session and DD_GUI.MapDrawing and getCustomEnvColorTable()[terrain.id]) then
                                 pcall(setCustomEnvColor, terrain.id, terrain.r, terrain.g, terrain.b, 255)
                         end
                 end
@@ -2061,8 +2163,8 @@ function load_dd_mapper()
                 end
                 map.prev_info = map.room_info or {}
                 map.room_info = info
-                local changed = reconcile_room(info)
-                centerview(info.vnum)
+                local changed,_,marker = reconcile_room(info)
+                if marker~=false then centerview(info.vnum) end
                 if changed and save_dd_mapper then
                         save_dd_mapper()
                 end
@@ -2091,7 +2193,8 @@ function load_dd_mapper()
 
                         map.prev_info = map.room_info or {}
                         map.room_info = info
-                        local changed, created = reconcile_room(info)
+                        local changed, created, marker = reconcile_room(info)
+                        if marker==false then stop_route() return end
                         local current_area = room_area(info.vnum)
                         if current_area then
                                 auto_fit_area(current_area)
@@ -2113,7 +2216,7 @@ function load_dd_mapper()
                         end
 
                         if changed and save_dd_mapper then
-                                save_dd_mapper()
+                                if session and session.view then session.checkpoint() else save_dd_mapper() end
                         end
                 elseif event == "gmcp.Char.Quest" then
                         if session then session.quest = gmcp.Char and gmcp.Char.Quest end

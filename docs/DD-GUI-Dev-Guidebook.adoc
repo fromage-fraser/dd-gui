@@ -127,7 +127,7 @@ Ordinary profiles keep the mapper described above. We still need to review how t
 
 The trial requires both a profile named `DD4-G01-<tag>` and a process environment variable `DD4_MAP_TEST_HOME` matching the full path returned by `getMudletHomeDir()` with forward slashes. Use letters, digits, hyphens or underscores in the tag. Use a separate Mudlet process and an empty, disposable profile with a local test server. Never use this switch on a player's profile. The trial can clear the resident native map, and Mudlet itself may create autosaves. Keep the test installation separate. Give each server a distinct, stable `DD4_MAP_INSTANCE`.
 
-link:../src/scripts/DD/MapSession.lua[MapSession.lua] waits for a valid `DDMap.Ready`. A visible `Room.Info` can arrive earlier, so it holds the latest one until the mapper and the owner are ready. A name change keeps the same map. Reusing a name gives the new character a fresh one. Missing identity leaves the map closed. A new owner, a disconnect or loss of sight stops queued movement and clears the previous view. Temporary players and MAPTEST use disposable maps. The trial cancels incoming area transfers until the receiver is ready. It sends no acknowledgements.
+link:../src/scripts/DD/MapSession.lua[MapSession.lua] waits for a valid `DDMap.Ready`. A visible `Room.Info` can arrive earlier, so it holds the latest one until the mapper and the owner are ready. A name change keeps the same map. Reusing a name gives the new character a fresh one. Missing identity leaves the map closed. A new owner, a disconnect or loss of sight stops queued movement and clears the previous view. Temporary players and MAPTEST use disposable maps. The trial acknowledges a drawing once Mudlet has applied it and the storage step has succeeded.
 
 link:../src/scripts/DD/MapStorage.lua[MapStorage.lua] first puts any existing resident work in `DD4Maps/v1/unassigned`. Every permanent owner gets a separate `DD4Maps/v1/<world>/<character>` directory under the profile. A writer lock guards the active slot. These directories separate characters in the GUI. Someone with access to the profile can still read them.
 
@@ -140,6 +140,28 @@ To run link:../tests/map-session.lua[the native test], use an empty trial profil
 [source,lua]
 ----
 assert(loadfile("C:/Games/dd-gui/tests/map-session.lua"))("C:/Games/dd-gui/")
+----
+
+=== Testing map updates in the same trial
+
+The trial advertises `DDMap 1` and `DDMap.Delta 1` together. The server starts with the current area. Use `ddmap list` to request the available drawings, then `ddmap get lemmings` to fetch one by key. The list contains short-lived handles. Leaving a drawing off the list never deletes it. Keep the normal Room subscription enabled.
+
+Only `Room.Info` tells us where the player is. A managed arrival waits for a matching area key, vnum and generation. An ordinary local arrival uses the familiar placement rules. An excluded arrival creates no saved room. If an older server omits the hint, leave any existing managed or unidentified room alone. Losing sight cancels the receiver and any queued redraw as soon as the fade starts.
+
+link:../src/scripts/DD/MapReceiver.lua[MapReceiver.lua] checks the login, transfer, page order, row bytes, lengths, checksum, references and decimal revisions. Each Delta needs the area's last accepted receipt. A broken transfer pauses routes through the area and requests one repair. An exact repeat gets another acknowledgement without a second edit. Use `ddmap refresh` for a fresh copy of the current area. No command uploads discoveries or personal edits.
+
+link:../src/scripts/DD/MapDrawing.lua[MapDrawing.lua] draws the disclosed directions in Mudlet. Crossing into another drawing needs both endpoint generations confirmed during this login. The bundled school keeps its public layout and portal commands until the starter migration. Landmarks, shaded districts and floor hints belong to the known rooms. A custom line never creates an exit.
+
+Move a managed room to pin it. If it occupies another room's official cell, the other room can use a free cell on the same floor. Use `ddmap follow` in your current room or *Follow official position* on selected rooms to release pins. Refreshing keeps your pins. The destructive area reset is disabled for drawings and the starter. A personal name, symbol, colour or travel weight stays yours on later visits. Use `ddmap info` to compare names. Free labels and hand-drawn lines stay where you put them. Use `ddmap conflicts` to find custom rooms with matching numbers. Leave them for manual review.
+
+Permanent characters keep sealed area records under `updates` alongside their full checkpoints. Each includes the owner, sequence, drawing and relevant personal data. On reopening, the GUI loads the native checkpoint and replays any later complete updates. A `pending` file represents unfinished work. Receipts and directory handles expire with the session. A destructive replacement first saves a complete native copy, including commands and artwork that Mudlet may remove with a room. A different generation starts without the old personal edits. A stationary minute gives the mapper an opportunity to checkpoint after edits. Disconnecting also saves the map. Back up the whole character directory if you need to investigate a failure.
+
+For link:../tests/map-updates.lua[the native update tests], use DD4's `server/tests/map_sync.py` with the five pilots and its `--capture` option. Put `pilots.txt`, `updates.txt` and `oracle.txt` in the capture directory. Start a new, empty disposable trial profile with the same safeguards as above. Run the first call, stop the test process without invoking a disconnect save, reopen the same profile and repeat that call. Run the second call in another fresh test profile. Both calls replace the test process's network functions.
+
+[source,lua]
+----
+assert(loadfile("C:/Games/dd-gui/tests/map-updates.lua"))("C:/Games/dd-gui/", "C:/Tests/capture")
+assert(loadfile("C:/Games/dd-gui/tests/map-updates.lua"))("C:/Games/dd-gui/", "C:/Tests/capture", "faults")
 ----
 
 === What gets mapped

@@ -4,6 +4,7 @@ map = map or {}
 if DD_GUI and DD_GUI.map_trial then
   local session = DD_GUI.MapSession
   if not session then return end
+  if session.command and session.command(target) then return end
   if target == "retry" then session.retry() return end
   local recovery = target:match("^recover (%d%d%d%d%d%d%d%d)$")
   if recovery then session.retry(recovery) return end
