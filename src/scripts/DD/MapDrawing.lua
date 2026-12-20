@@ -408,6 +408,7 @@ function drawing.new(slot,session,recovery)
   end
 
   local function install(k,c,recovered,follow)
+    assert(store.matches(slot),"Map changed before applying a drawing")
     assert(not view.busy)
     local old,prior = layers[k],confirmed[k]
     local previous = slot.personal[k] or {}
@@ -546,7 +547,7 @@ function drawing.new(slot,session,recovery)
     if not ok then
       layers[k],confirmed[k] = old,prior
       local restored = true
-      if backup then restored = loadMap(backup)
+      if backup then restored = pcall(store.restore,slot)
       else
         for i=#tx,1,-1 do if not pcall(tx[i]) then restored=false end end
       end

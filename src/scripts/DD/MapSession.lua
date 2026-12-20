@@ -31,6 +31,7 @@ end
 hide()
 
 local function closeUpdates()
+        if session.watch then killTimer(session.watch) session.watch = nil end
         if session.receiver then session.receiver.close() end
         if session.view then session.view:close() end
         if session.timer then killTimer(session.timer) end
@@ -38,6 +39,8 @@ local function closeUpdates()
 end
 
 local function freeze(err)
+        if identity and session.located and not pending then pending = gmcp.Room and gmcp.Room.Info end
+        if identity and session.receiver then missed = true end
         closeUpdates()
         session.active, session.located = false, false
         session.epoch = session.epoch + 1
@@ -49,6 +52,15 @@ local function freeze(err)
         return false
 end
 
+-- Native map loads can come from outside DD-GUI. Never let a pending
+-- door confirmation or an old route continue on a different drawing.
+function session.guard()
+        if not session.active then return false end
+        if store.matches(session.slot) then return true end
+        session.reopen,missed = true,true
+        return freeze("Mudlet opened a different map. Your last checkpoint is safe.")
+end
+
 local function clearMap()
         assert(deleteMap(), "Could not detach the map")
         assert(not next(getRooms()), "Map still in use")
@@ -57,8 +69,14 @@ end
 -- Leave the resident map and its lock in place if the checkpoint fails.
 local function detach()
         if session.slot then
-                if not session.reopen then store.save(session.slot) end
-                clearMap()
+                if not session.reopen and not store.matches(session.slot) then
+                        session.reopen = true
+                        error("Map changed before the save. Reopen the last checkpoint.")
+                end
+                if not session.reopen then
+                        store.save(session.slot)
+                        clearMap()
+                end
                 session.reopen = nil
                 store.close(session.slot)
                 session.slot = nil
@@ -94,7 +112,7 @@ local function retire(blackout)
 end
 
 function session.save()
-        if not session.active then return false end
+        if not session.guard() then return false end
         local ok, err = pcall(store.save, session.slot)
         if not ok then return freeze(err) end
         return true
@@ -126,6 +144,7 @@ local function send(kind,id,handle)
 end
 
 function session.command(target)
+        if session.active and not session.guard() then return false end
         local v = session.view
         if not v and not target:match("^showall") then return end
         local k = target:match("^get ([a-z0-9_-]+)$")
@@ -155,7 +174,7 @@ function session.command(target)
 end
 
 local function deliverRoom()
-        if not session.active or not bound or not pending then return end
+        if not bound or not pending or not session.guard() then return end
         local room = pending
         if session.timer then session.checkpoint() end
         pending = nil
@@ -170,35 +189,52 @@ end
 
 local function activate(recovery)
         if not started or not identity or session.blocked or session.active or (updates and not bound) then return end
-        -- A user can open another native map while waiting for login.
-        if next(getRooms()) then
-                local saved, path = pcall(store.preserve)
-                if not saved then return freeze(path) end
-                session.residentBackup = path
-        end
-        local slot
+        local slot,backup,touched
         local ok, err = pcall(function()
+                -- Check every storage path before replacing the resident map.
                 slot = store.open(identity)
+                backup = store.preserve()
+                session.residentBackup = backup or session.residentBackup
+                touched = true
                 store.load(slot, recovery)
                 if configureMapper then configureMapper() end
                 if updates then
                         session.view = DD_GUI.MapDrawing.new(slot,session,recovery)
                         session.receiver = updates.new(identity.session,session.view,send)
+                elseif slot.legacy then
+                        store.replay(slot,recovery,function()
+                                error("The old trial has pending drawings. Load the full mapper before retrying.")
+                        end)
                 end
+                store.finish(slot)
         end)
         if not ok then
                 store.close(slot)
-                pcall(clearMap)
+                if touched then
+                        if backup then
+                                local restored,loaded = pcall(store.restoreResident,backup)
+                                if not restored or not loaded then
+                                        err = tostring(err).." Recovery copy: "..backup
+                                end
+                        else
+                                pcall(clearMap)
+                        end
+                end
                 return freeze(err)
         end
         session.slot, session.active = slot, true
+        -- Some Mudlet versions don't send an event for every native load.
+        -- Movement and saves also check synchronously, before doing anything.
+        session.watch = tempTimer(1, function()
+                if DD_GUI.MapSession == session and session.slot == slot then session.guard() end
+        end, true)
         if slot.preview then
                 cecho("<yellow>Show All is on. Only routes you know are walkable. Use ddmap showall off to return.<reset>\n")
         elseif session.wasPreview then
                 cecho("<yellow>Show All is off. Your character map is back.<reset>\n")
         end
         session.wasPreview = slot.preview
-        if missed then missed = nil send("Get") end
+        if missed or recovery then missed = nil send("Get") end
         DD_GUI.mapper_loaded = true
         if DD_GUI.Mapper and not DD_GUI.room_withheld then
                 DD_GUI.Mapper:show()
@@ -212,11 +248,7 @@ function session.bootstrap()
         if started then return not session.blocked end
         hide()
         if session.blocked then return false end
-        local ok, err = pcall(function()
-                session.residentBackup = store.preserve()
-                clearMap()
-        end)
-        if not ok then return freeze(err) end
+        -- Before Ready, leave the native map and every file alone.
         started = true
         activate()
         return not session.blocked
@@ -231,7 +263,7 @@ end
 
 function session.retry(recovery)
         if not session.blocked then return false end
-        if session.slot and recovery then return false end
+        if recovery and (session.slot or not identity or identity.temporary) then return false end
         if session.slot then
                 local ok, err = pcall(detach)
                 if not ok then return freeze(err) end
@@ -277,6 +309,7 @@ local function current(packet)
         return identity and type(packet) == "table" and identity.session == packet.session
 end
 
+on("mapOpenEvent", function() if session.active then session.guard() end end)
 on("gmcp.DDMap.Ready", ready)
 on("gmcp.DDMap.Reset", function()
         if gmcp.DDMap and current(gmcp.DDMap.Reset) then retire() end
@@ -284,7 +317,7 @@ end)
 if updates then
         for _,kind in ipairs({"Begin","Page","End","Delta","Cancel","Unavailable"}) do
                 on("gmcp.DDMap."..kind,function()
-                        if session.active and session.receiver and gmcp.DDMap then
+                        if session.receiver and gmcp.DDMap and session.guard() then
                                 session.receiver.packet(kind,gmcp.DDMap[kind])
                         elseif kind=="Begin" and gmcp.DDMap and current(gmcp.DDMap.Begin) then
                                 missed = true

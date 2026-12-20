@@ -33,8 +33,8 @@ function load_dd_mapper()
         local state = DD_GUI.MapperState
         local session = DD_GUI.map_trial and DD_GUI.MapSession
         local function locked()
-                return DD_GUI.map_trial and (not session or session ~= DD_GUI.MapSession or
-                        not session.active or not session.located)
+                return DD_GUI.map_on_hold or (DD_GUI.map_trial and (not session or session ~= DD_GUI.MapSession or
+                        not session.located or not session.guard()))
         end
         state.handlers = state.handlers or {}
         state.menu_events = state.menu_events or {}
@@ -2068,6 +2068,7 @@ function load_dd_mapper()
                 end, configure)
                 return
         end
+        if DD_GUI.map_on_hold then return end
         configure()
         if gmcp and gmcp.Room and type(gmcp.Room.Info) == "table" then
                 tempTimer(0.05, function()

@@ -9,7 +9,7 @@ mudlet.mapper_script = true
 
 -- Mudlet builds without getPackageInfo() still need a reliable way to show
 -- the installed GUI version and decide whether bootstrap() may be reused.
-DD_GUI.package_version = "0.0.165"
+DD_GUI.package_version = "0.0.166"
 
 local profile_path = string.gsub(tostring(getMudletHomeDir() or ""), "\\", "/")
 -- Both the launcher and the disposable profile must opt in. Never infer
@@ -19,6 +19,10 @@ DD_GUI.map_trial = profile_path:match("/profiles/DD4%-G01%-[%w_-]+$") ~= nil and
 local package_path = profile_path .. "/DD_GUI"
 local content_path = profile_path .. "/DD_GUI_Content"
 local lfs = require "lfs"
+-- A converted profile opened outside its trial must not go back to
+-- writing the shared file. Only the two explicit checks above opt it in.
+DD_GUI.map_on_hold = not DD_GUI.map_trial and
+        lfs.symlinkattributes(profile_path .. "/DD4Maps/v2", "mode") ~= nil
 
 -- Return nil when Mudlet cannot answer the package query. In that case the
 -- removal attempt is still made, because leaving the package installed is the
@@ -92,7 +96,7 @@ local function quarantine_legacy_mapper_file(legacy_path)
 end
 
 function DD_GUI.quarantine_legacy_mapper_autosave()
-        if DD_GUI.map_trial then return false end
+        if DD_GUI.map_trial or DD_GUI.map_on_hold then return false end
         local moved = quarantine_legacy_mapper_file(
                 profile_path .. "/map/autosave.dat"
         )
@@ -306,7 +310,7 @@ function DD_GUI.migrate_legacy_content()
                 "maps",
                 "mobs",
         }) do
-                if directory ~= "maps" or not DD_GUI.map_trial then
+                if directory ~= "maps" or not (DD_GUI.map_trial or DD_GUI.map_on_hold) then
                         copy_tree(
                                 package_path .. "/" .. directory,
                                 content_path .. "/" .. directory

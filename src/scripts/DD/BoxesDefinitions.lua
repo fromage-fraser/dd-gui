@@ -528,7 +528,7 @@ function define_boxes()
           height = "96%"
         }, DD_GUI.MapBox)
         DD_GUI.Mapper:setColor(0, 0, 0, 255)
-        if DD_GUI.room_withheld or
+        if DD_GUI.room_withheld or DD_GUI.map_on_hold or
            (DD_GUI.map_trial and not (DD_GUI.MapSession and DD_GUI.MapSession.active)) then
                 DD_GUI.Mapper:hide()
         end

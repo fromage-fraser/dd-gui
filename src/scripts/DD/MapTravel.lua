@@ -201,6 +201,7 @@ function DD_GUI.MapTravel.new(opts)
   end
 
   local function issue(p,phase)
+    if session and not session.guard() then return self:stop() end
     local command = names[p.direction] or portal
     if phase~="move" then command = phase.." "..command end
     p.phase = phase
