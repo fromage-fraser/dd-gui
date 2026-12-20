@@ -11,7 +11,7 @@ sendGMCP=function(data) table.insert(sent,data) end
 send=function(data) table.insert(commands,data) end
 expandAlias=function() end
 local function boot()
- for _,name in ipairs({"folder","MapStorage","MapReceiver","MapDrawing","MapSession","CompassExits","GMCPMapper","MudSchool","InitialiseMapper"}) do
+ for _,name in ipairs({"folder","MapStorage","MapReceiver","MapDrawing","MapSession","CompassExits","MapTravel","GMCPMapper","MudSchool","InitialiseMapper"}) do
    dofile(scripts..name..".lua")
  end
  assert(DD_GUI.map_trial)

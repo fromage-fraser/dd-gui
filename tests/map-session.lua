@@ -15,7 +15,7 @@ sendGMCP=function(data) table.insert(sent,data) end
 send=function(data) table.insert(commands,data) end
 expandAlias=function() end
 local function boot()
- for _,name in ipairs({"folder","MapStorage","MapSession","CompassExits","GMCPMapper","MudSchool","InitialiseMapper"}) do
+ for _,name in ipairs({"folder","MapStorage","MapSession","CompassExits","MapTravel","GMCPMapper","MudSchool","InitialiseMapper"}) do
    dofile(scripts..name..".lua")
  end
  assert(DD_GUI.map_trial)
@@ -133,6 +133,7 @@ tempTimer=function(_,fn) queued[#queued+1]=fn return -1 end
 assert(map.speedwalk(3003))
 tempTimer=timer
 assert(#queued>=2 and DD_GUI.MapperState.route)
+assert(#commands==1 and commands[1]=="unlock up")
 local state=DD_GUI.MapperState
 state.pending_area_reset={area_id=123}
 state.quest_marker=3001
@@ -149,7 +150,7 @@ room(3001)
 assert((getRoomUserData(3001,note) or '')=='' and not next(s.slot.personal) and not next(s.slot.areas))
 assert(setRoomUserData(3001,note,"B"))
 for _,callback in ipairs(queued) do callback() end
-assert(#commands==0)
+assert(#commands==1 and commands[1]=="unlock up" and not DD_GUI.travel.pending)
 room(3005)
 event("DDMap","Begin",{session=("1"):rep(32),id=("f"):rep(32)})
 event("DDMap","Page",{session=("1"):rep(32),data="stale"})

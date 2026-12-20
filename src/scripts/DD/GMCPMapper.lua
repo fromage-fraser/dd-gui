@@ -43,6 +43,7 @@ function load_dd_mapper()
         state.auto_fit_generation =
                 (tonumber(state.auto_fit_generation) or 0) + 1
         state.highlights = state.highlights or {}
+        if DD_GUI.travel then DD_GUI.travel:stop() end
         state.route = nil
 
         local function kill_handler(handler_id)
@@ -321,7 +322,9 @@ function load_dd_mapper()
                                 has_exit_status = has_exit_status or detail.has_status
                         end
                 end
-                if DD_GUI.walk_gmcp_exit_details then
+                if filtered then
+                        for d,way in pairs(DD_GUI.visible_ways(source)) do merge_rich_exit(d,way) end
+                elseif DD_GUI.walk_gmcp_exit_details then
                         DD_GUI.walk_gmcp_exit_details(exit_details, merge_rich_exit)
                 elseif type(exit_details) == "table" then
                         for direction, value in pairs(exit_details) do
@@ -733,6 +736,45 @@ function load_dd_mapper()
                 end
         end
 
+        -- getExitStubs1 uses Mudlet's numeric directions, including diagonals.
+        local stub_ids = {n=1, e=4, s=6, w=5, u=9, d=10}
+        local function refresh_visible_exits(info)
+                local n = info.vnum
+                if not info.filtered or not roomExists(n) then return false end
+                local native = getRoomExits(n) or {}
+                local stubs, changed = {}, false
+                for _, id in pairs(getExitStubs1 and getExitStubs1(n) or {}) do stubs[id] = true end
+                local doors = getDoors and getDoors(n) or {}
+                for d, id in pairs(stub_ids) do
+                        local exit = info.exits[d]
+                        local dest = native[long_direction(d)] or native[d]
+                        local key = "dd_gui.stub." .. d
+                        local owned = getRoomUserData and getRoomUserData(n,key) == "1"
+                        if exit and not exit.blocked and not dest then
+                                if not stubs[id] then
+                                        setExitStub(n,d,true)
+                                        set_mapper_user_data(n,key,"1")
+                                        changed = true
+                                end
+                        elseif owned then
+                                if stubs[id] then setExitStub(n,d,false) end
+                                set_mapper_user_data(n,key,"")
+                                changed = true
+                        end
+                        if exit and exit.has_status and id < 9 then
+                                local status = exit.status
+                                if status == 4 or (status == 1 and (exit.door or "") == "") then
+                                        status = 0
+                                end
+                                if (doors[d] or 0) ~= status then
+                                        set_exit_door(n,d,status,true)
+                                        changed = true
+                                end
+                        end
+                end
+                return changed
+        end
+
         local function sync_room_exits(info, created, edit)
                 local previous = {}
                 local previous_serialised = ""
@@ -758,12 +800,13 @@ function load_dd_mapper()
                 DD_GUI.exit_status_by_room[info.vnum] =
                         DD_GUI.exit_status_by_room[info.vnum] or {}
                 for direction, exit in pairs(info.exits) do
-                        if info.filtered and (exit.blocked or not exit.to or not roomExists(exit.to)) then
-                                -- A stub must never replace a player's existing link.
-                                local ok, native = dd_mapper_call(getRoomExits, info.vnum)
-                                if created or (ok and type(native) == "table" and
-                                   not native[direction] and not native[long_direction(direction)]) then
-                                        pcall(setExitStub, info.vnum, direction, true)
+                        if info.filtered then
+                                -- The live stub pass handles unknown ways. Leave personal links intact.
+                                if not exit.blocked and exit.to and roomExists(exit.to) then
+                                        local native = getRoomExits(info.vnum) or {}
+                                        if not native[direction] and not native[long_direction(direction)] then
+                                                pcall(setExit, info.vnum, exit.to, direction)
+                                        end
                                 end
                         elseif exit.blocked then
                                 pcall(setExitStub, info.vnum, direction, true)
@@ -775,20 +818,10 @@ function load_dd_mapper()
                         end
                         if exit.has_status then
                                 DD_GUI.exit_status_by_room[info.vnum][direction] = exit.status
-                                local native_status = exit.status
-                                -- DD4 reports every traversable exit as
-                                -- state=open. Only draw an open native door
-                                -- when the exit actually has a door keyword;
-                                -- closed and locked exits remain visible even
-                                -- when the MUD leaves that keyword blank.
-                                if exit.status == 1 and
-                                        tostring(exit.door or "") == "" then
-                                        native_status = 0
-                                end
-                                if exit.status == 4 then
-                                        set_exit_door(info.vnum, direction, 0, true)
-                                else
-                                        set_exit_door(info.vnum, direction, native_status, true)
+                                if not info.filtered then
+                                        local status = exit.status
+                                        if status == 1 and (exit.door or "") == "" then status = 0 end
+                                        set_exit_door(info.vnum,direction,status,true)
                                 end
                         end
                         if exit.cost and type(setExitWeight) == "function" then
@@ -982,6 +1015,7 @@ function load_dd_mapper()
                         return id
                 end
                 session.liveFields = function(info,edit,field)
+                        refresh_visible_exits(info)
                         local n = info.vnum
                         apply_room_semantics(info,edit,field)
                         edit.symbol,edit.ink = getRoomChar(n),{getRoomCharColor(n)}
@@ -989,7 +1023,6 @@ function load_dd_mapper()
                         local weights,exits = getExitWeights(n),getRoomExits(n)
                         for d,way in pairs(info.exits) do
                                 local dest = exits[long_direction(d)]
-                                if not dest and not way.blocked then setExitStub(n,d,true) end
                                 if way.cost and dest and dest==way.to then
                                         local weight = math.max(0,math.floor(way.cost)-1)
                                         local key = "weight."..d
@@ -1087,13 +1120,16 @@ function load_dd_mapper()
                         if exits_ok and type(exits) == "table" then
                                 checked = true
                                 local current = exits[direction] or exits[long_direction(direction)]
-                                if tonumber(current) == tonumber(info.vnum) then
+                                if current and (info.filtered or tonumber(current) == tonumber(info.vnum)) then
                                         return false
                                 end
                         end
                 end
 
-                pcall(setExit, from_room, info.vnum, direction)
+                local ok,linked = pcall(setExit, from_room, info.vnum, direction)
+                if ok and linked and clearRoomUserDataItem then
+                        clearRoomUserDataItem(from_room,"dd_gui.stub."..direction)
+                end
                 return checked
         end
 
@@ -1328,229 +1364,13 @@ function load_dd_mapper()
                 scan_chunk()
         end
 
-        local function door_status(room_id, direction)
-                local current = gmcp and gmcp.Room and gmcp.Room.Info
-                if current and current.visibility == "visible" then
-                        return DD_GUI.get_current_exit_status(direction) or 0
-                end
-                local short = short_direction(direction)
-                local parsed = DD_GUI.exit_status_by_room and DD_GUI.exit_status_by_room[room_id]
-                if parsed and parsed[short] then
-                        return tonumber(parsed[short]) or 0
-                end
-
-                if type(getDoors) == "function" then
-                        local ok, doors = dd_mapper_call(getDoors, room_id)
-                        if ok and type(doors) == "table" then
-                                return tonumber(doors[short]) or tonumber(doors[long_direction(short)]) or 0
-                        end
-                end
-                return 0
-        end
-
-        local function movement_commands(room_id, direction)
-                local command = long_direction(direction)
-                local status = door_status(room_id, direction)
-                if status == 4 then
-                        return {}
-                elseif status == 3 then
-                        return {"unlock " .. command, "open " .. command, command}
-                elseif status == 2 then
-                        return {"open " .. command, command}
-                end
-                return {command}
-        end
-
-        local function stop_route(message)
-                if state.route and state.route.timeout_timer then
-                        pcall(killTimer, state.route.timeout_timer)
-                end
-                state.route = nil
-                map.walkDirs = nil
-                map.walkPath = nil
-                clear_highlights()
-                if message then
-                        mapper_echo(message, true)
-                end
-        end
-
-        -- Check each step against what the character can see right now.
-        -- A remembered link alone isn't permission to walk it automatically.
-        local function route_step_visible(action)
-                if session and session.view and not session.view:canWalk(action.from,
-                        short_direction(action.direction),action.to) then return false end
-                if DD_GUI.room_withheld then return false end
-                local info = gmcp and gmcp.Room and gmcp.Room.Info
-                if not info or info.visibility ~= "visible" then return true end
-                if tonumber(info.vnum) ~= action.from then return false end
-                if action.direction == "enter portal" then
-                        return DD_GUI.school_portal and DD_GUI.school_portal(action.from, action.to)
-                end
-                local way = DD_GUI.current_way(short_direction(action.direction))
-                return way and not way.temporary and not way.unstable and
-                        way.state ~= "wall" and way.state ~= "sensed" and tonumber(way.to) == action.to
-        end
-
-        local send_next_route_action
-        send_next_route_action = function()
-                local route = state.route
-                if not route then
-                        return
-                end
-
-                local action = route.actions[route.index]
-                if not action then
-                        local destination = route.target
-                        state.route = nil
-                        clear_highlights()
-                        mapper_echo("Arrived at room " .. tostring(destination) .. ".")
-                        return
-                end
-
-                if not route_step_visible(action) then
-                        stop_route("Speedwalk stopped. You can't confirm the next exit.")
-                        return
-                end
-                route.awaiting = action.to
-                route.last_room = current_room_id() or map.room_info.vnum
-                if DD_GUI.note_exit_move then
-                        DD_GUI.note_exit_move(action.direction, action.from)
-                end
-                local commands = movement_commands(action.from, action.direction)
-                if #commands == 0 then
-                        stop_route("Speedwalk stopped: the next exit is a wall.")
-                        return
-                end
-                for index, command in ipairs(commands) do
-                        local epoch = session and session.epoch
-                        tempTimer((index - 1) * 0.2, function()
-                                if locked() or (session and session.epoch ~= epoch) then return end
-                                if state.route == route and route.actions[route.index] == action then
-                                        if not route_step_visible(action) then
-                                                stop_route("Speedwalk stopped. The exit has changed.")
-                                                return
-                                        end
-                                        send(command)
-                                end
-                        end)
-                end
-
-                if route.timeout_timer then
-                        pcall(killTimer, route.timeout_timer)
-                end
-                route.timeout_timer = tempTimer(8, function()
-                        if state.route == route then
-                                stop_route("Speedwalk stopped: no room update was received.")
-                        end
-                end)
-                refresh_route_highlights()
-        end
-
-        local function start_route(room_id)
-                if locked() then return false end
-                room_id = tonumber(room_id)
-                if not room_id or not roomExists(room_id) then
-                        mapper_echo("That room is not mapped.", true)
-                        return false
-                end
-
-                local current = current_room_id()
-                if not current then
-                        mapper_echo("The current room is not known yet.", true)
-                        return false
-                end
-                if current == room_id then
-                        mapper_echo("Already in that room.")
-                        return true
-                end
-
-                if not getPath(current, room_id) then
-                        mapper_echo("No path to room " .. tostring(room_id) .. " found.", true)
-                        return false
-                end
-
-                local encountered = {}
-                local directions = {}
-                for index, value in ipairs(speedWalkPath or {}) do
-                        encountered[index] = tonumber(value)
-                end
-                for index, value in ipairs(speedWalkDir or {}) do
-                        directions[index] = value
-                end
-
-                -- Mudlet normally returns only the rooms encountered after
-                -- leaving the source room. Some older mapper integrations
-                -- included the source, so accept both shapes and normalise to
-                -- one room at each end of every direction.
-                local path = {}
-                if #encountered == #directions then
-                        path[1] = current
-                        for index, value in ipairs(encountered) do
-                                path[index + 1] = value
-                        end
-                elseif #encountered == #directions + 1 and encountered[1] == current then
-                        path = encountered
-                else
-                        mapper_echo("The mapper returned an invalid route.", true)
-                        return false
-                end
-
-                if path[#path] ~= room_id then
-                        mapper_echo("The mapper returned an incomplete route.", true)
-                        return false
-                end
-
-                local actions = {}
-                for index, direction in ipairs(directions) do
-                        local from = path[index]
-                        local to = path[index + 1]
-                        if from and to then
-                                if session and session.view and not session.view:canWalk(from,
-                                        short_direction(direction),to) then
-                                        mapper_echo("That direction hasn't been confirmed yet.",true)
-                                        return false
-                                end
-                                table.insert(actions, {
-                                        from = from,
-                                        to = to,
-                                        direction = direction,
-                                })
-                        end
-                end
-
-                if #actions == 0 then
-                        mapper_echo("No usable path to room " .. tostring(room_id) .. " found.", true)
-                        return false
-                end
-
-                stop_route()
-                state.route = {
-                        target = room_id,
-                        actions = actions,
-                        index = 1,
-                        last_room = current,
-                        visited = {current},
-                }
-                map.walkPath = path
-                map.walkDirs = directions
-                local info = gmcp and gmcp.Room and gmcp.Room.Info
-                if not map.configs.dd_safe_speedwalk and not (info and info.visibility == "visible") then
-                        for _, action in ipairs(actions) do
-                                if DD_GUI.note_exit_move then
-                                        DD_GUI.note_exit_move(action.direction, action.from)
-                                end
-                                for _, command in ipairs(movement_commands(action.from, action.direction)) do
-                                        send(command)
-                                end
-                        end
-                        state.route = nil
-                        clear_highlights()
-                        return true
-                end
-                refresh_route_highlights()
-                send_next_route_action()
-                return state.route ~= nil
-        end
+        local travel = DD_GUI.MapTravel.new({
+                state=state, session=session, locked=locked, short=short_direction,
+                say=mapper_echo, paint=refresh_route_highlights, clear=clear_highlights
+        })
+        DD_GUI.travel = travel
+        local function stop_route(message) return travel:stop(message) end
+        local function start_route(n) return travel:start(n) end
 
         function map.speedwalk(room_id)
                 return start_route(room_id)
@@ -1971,10 +1791,10 @@ function load_dd_mapper()
                                                 pcall(setRoomUserData, room_id, "dd_gui.avoid", "1")
                                         end
                                 else
-                                        local old_weight = 1
+                                        local old_weight = getRoomWeight(room_id) or 1
                                         if type(getRoomUserData) == "function" then
                                                 local ok, value = dd_mapper_call(getRoomUserData, room_id, "dd_gui.avoid_weight")
-                                                old_weight = ok and tonumber(value) or 1
+                                                if ok and old_weight==100 then old_weight = tonumber(value) or old_weight end
                                         end
                                         pcall(setRoomWeight, room_id, old_weight)
                                         if type(clearRoomUserDataItem) == "function" then
@@ -2124,15 +1944,7 @@ function load_dd_mapper()
         end
 
         if session then
-                session.stopWalk = function(k)
-                        if not state.route or not session.view then return end
-                        for _,step in ipairs(state.route.actions or {}) do
-                                if session.view.ids[step.from]==k or session.view.ids[step.to]==k then
-                                        stop_route("The map changed along your route.")
-                                        return
-                                end
-                        end
-                end
+                session.stopWalk = function(k) travel:areaChanged(k) end
         end
 
         local function configure()
@@ -2188,6 +2000,7 @@ function load_dd_mapper()
                         end
                         local info = normalise_room_info(gmcp and gmcp.Room and gmcp.Room.Info)
                         if not info then
+                                stop_route()
                                 return
                         end
 
@@ -2195,25 +2008,15 @@ function load_dd_mapper()
                         map.room_info = info
                         local changed, created, marker = reconcile_room(info)
                         if marker==false then stop_route() return end
+                        changed = refresh_visible_exits(info) or changed
                         local current_area = room_area(info.vnum)
                         if current_area then
                                 auto_fit_area(current_area)
                         end
                         centerview(info.vnum)
 
-                        if state.route then
-                                local route = state.route
-                                if info.vnum == route.awaiting then
-                                        route.index = route.index + 1
-                                        route.last_room = info.vnum
-                                        table.insert(route.visited, info.vnum)
-                                        send_next_route_action()
-                                elseif info.vnum ~= route.last_room then
-                                        stop_route("Speedwalk stopped: route diverged from the mapped path.")
-                                end
-                        else
-                                refresh_quest_marker()
-                        end
+                        travel:room(gmcp.Room.Info)
+                        if not state.route then refresh_quest_marker() end
 
                         if changed and save_dd_mapper then
                                 if session and session.view then session.checkpoint() else save_dd_mapper() end
@@ -2223,9 +2026,7 @@ function load_dd_mapper()
                         clear_highlights()
                         refresh_quest_marker()
                 elseif event == "onMoveFail" then
-                        if state.route then
-                                stop_route("Speedwalk stopped because movement failed.")
-                        end
+                        stop_route("Travel stopped because movement failed.")
                 elseif event == "shiftRoom" then
                         DD_GUI.mapper_shift(args[1])
                 end
@@ -2239,6 +2040,12 @@ function load_dd_mapper()
         state.handlers.shift = registerAnonymousEventHandler("shiftRoom", "map.eventHandler")
         state.handlers.quest = registerAnonymousEventHandler("gmcp.Char.Quest", "map.eventHandler")
         state.handlers.move_fail = registerAnonymousEventHandler("onMoveFail", "map.eventHandler")
+        state.handlers.outgoing = registerAnonymousEventHandler("sysDataSendRequest",
+                function(_,text) travel:outgoing(text) end)
+        state.handlers.disconnect = registerAnonymousEventHandler("sysDisconnectionEvent",function() stop_route() end)
+        state.handlers.gmcp_off = registerAnonymousEventHandler("sysProtocolDisabled",function(_,p)
+                if tostring(p):lower()=="gmcp" then stop_route() end
+        end)
 
         if DD_GUI.map_trial then
                 if not session then return end

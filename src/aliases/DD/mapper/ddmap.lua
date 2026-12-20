@@ -1,6 +1,11 @@
 target = matches[2]
 map = map or {}
 
+if target == "stop" or target == "off" then
+  if DD_GUI and DD_GUI.travel then DD_GUI.travel:stop("Travel stopped.") end
+  if target == "stop" then return end
+end
+
 if DD_GUI and DD_GUI.map_trial then
   local session = DD_GUI.MapSession
   if not session then return end
@@ -20,13 +25,7 @@ if target == "on" then
 elseif target == "off" then
   disableScript("GMCPMapper")
   cecho("<white>The Dragons Domain GMCPMapper is OFF.<reset>\n")
-  if DD_GUI and DD_GUI.MapperState and DD_GUI.MapperState.route then
-    local route = DD_GUI.MapperState.route
-    if route.timeout_timer then
-      pcall(killTimer, route.timeout_timer)
-    end
-    DD_GUI.MapperState.route = nil
-  end
+  if DD_GUI then DD_GUI.travel = nil end
   if DD_GUI and DD_GUI.MapperState and DD_GUI.MapperState.handlers then
     for _, handler_id in pairs(DD_GUI.MapperState.handlers) do
       if handler_id then

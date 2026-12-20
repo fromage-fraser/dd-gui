@@ -3,6 +3,10 @@
                 "name": "FailedMove",
                 "patterns": [
                         {
+                                "pattern": "^(?:Alas, you cannot go that way|You are too exhausted|I see no door .+ here)\\.$",
+                                "type": "regex"
+                        },
+                        {
                                 "pattern": "^You lack the key\\.$",
                                 "type": "regex"
                         },

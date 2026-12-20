@@ -208,12 +208,35 @@ local function current_room_id()
         return nil
 end
 
+-- Room.Info is a complete view. A remembered door or an older text
+-- message must never fill in a direction DD4 left out.
+local last_room, last_details, snapshot
+local states = {"open","closed","locked","wall","sensed"}
+function DD_GUI.visible_ways(info)
+        if info == last_room and last_details == info.exit_details then return snapshot end
+        local ways = {}
+        DD_GUI.walk_gmcp_exit_details(info.exit_details, function(d,value)
+                if type(value) ~= "table" then return end
+                local state = states[normalise_status(value)]
+                if not state then return end
+                local temporary = state == "sensed" or truthy(value.temporary)
+                local unstable = truthy(value.unstable)
+                local way = {state=state, temporary=temporary, unstable=unstable,
+                        fly=truthy(value.fly), door=value.door}
+                if not temporary and not unstable and state ~= "wall" then
+                        way.to, way.cost = tonumber(value.to), tonumber(value.cost)
+                end
+                ways[d] = way
+        end)
+        last_room, last_details, snapshot = info, info.exit_details, ways
+        return ways
+end
+
 local function gmcp_exit_statuses(info)
         if info and type(info) == "table" and info.visibility == "visible" then
                 local result = {}
-                for dir, detail in pairs(type(info.exit_details) == "table" and info.exit_details or {}) do
-                        local short = short_direction(dir)
-                        if short and type(detail) == "table" then result[short] = normalise_status(detail) end
+                for d, detail in pairs(DD_GUI.visible_ways(info)) do
+                        result[d] = normalise_status(detail)
                 end
                 return result, true
         end
@@ -381,6 +404,8 @@ end
 
 -- Room.Visibility has no location. Never manufacture a native room for it.
 function DD_GUI.pause_room_view()
+        last_room, last_details, snapshot = nil, nil, nil
+        if DD_GUI.travel then DD_GUI.travel:stop() end
         DD_GUI.room_withheld = true
         if gmcp and gmcp.Room then gmcp.Room.Info = nil end
         clear_pending_exit_move()
@@ -421,8 +446,7 @@ end
 function DD_GUI.current_way(direction)
         local info = gmcp and gmcp.Room and gmcp.Room.Info
         if DD_GUI.room_withheld or not info or info.visibility ~= "visible" then return nil end
-        local value = type(info.exit_details) == "table" and info.exit_details[short_direction(direction)]
-        if type(value) == "table" then return value end
+        return DD_GUI.visible_ways(info)[short_direction(direction)]
 end
 
 function DD_GUI.note_exit_move(direction, room_id)

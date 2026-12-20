@@ -49,6 +49,7 @@ function getPath(_, to)
 end
 dofile(src .. "CompassExits.lua")
 dofile(src .. "MudSchool.lua")
+dofile(src .. "MapTravel.lua")
 dofile(src .. "GMCPMapper.lua")
 dofile(src .. "UpdateFunctions/update_travel.lua")
 load_dd_mapper()
@@ -59,7 +60,7 @@ local code = file:read("*a")
 local click = assert(code:match("(function compass.door_status.-)function compass.click"))
 compass.labels = {u = "UP", e = "E", n = "N"}
 for name in pairs(compass.labels) do
-        compass[name] = {echo = function(self, value) self.text = value end}
+        compass[name] = {echo = function(self, value, ink) self.text, self.ink = value, ink end}
 end
 assert(loadstring(code:match("(function compass.way_label.-)function compass.onEnter")))()
 file:close()
@@ -83,6 +84,7 @@ gmcp.Room.ExitDetails = {u = {state = "locked", to = 473}}
 show(view({e = {state = "closed"}, n = {state = "open"}}))
 DD_GUI.update_exit_status("[Exits: [up]]", true)
 assert(compass.door_status("u") == nil and compass.door_status("e") == 2)
+assert(compass.u.ink == "grey" and compass.e.ink == "white")
 assert(not edits.u and not edits.e and edits.n[2] == "stub")
 map.configs.dd_safe_speedwalk = false
 assert(not map.speedwalk(473))
@@ -96,6 +98,7 @@ show(view({}))
 assert(compass.door_status("u") == nil)
 assert(compass.u.text == "UP")
 show(view({u = {state = "open", unstable = true}}))
+assert(compass.u.text == "~UP" and compass.u.ink == "white")
 assert(not edits.u and not map.speedwalk(473))
 show(view({u = {state = "wall"}}))
 compass.send_movement("u", "up")
@@ -105,7 +108,7 @@ compass.send_movement("u", "up")
 assert(table.concat(sent) == "up" and not map.speedwalk(473))
 sent = {}
 show(view({u = {state = "locked", to = 473}}))
-assert(edits.u[2] == 473 and map.speedwalk(473))
+assert(getRoomExits(471).up == 473 and not edits.u and map.speedwalk(473))
 compass.send_movement("u", "up")
 assert(table.concat(sent) == "unlock up")
 edits = {}
@@ -124,6 +127,10 @@ show(view({u = {state = "locked", to = 473}}))
 assert(not hidden)
 compass.send_movement("u", "up")
 assert(compass.u.text == "[UP]")
+assert(table.concat(sent) == "unlock up")
+show(view({u = {state = "closed", to = 473}}))
+assert(table.concat(sent, ",") == "unlock up,open up")
+show(view({u = {state = "open", to = 473}}))
 flush()
 assert(table.concat(sent, ",") == "unlock up,open up,up")
 sent, edits = {}, {}
@@ -137,6 +144,9 @@ function getRoomExits() return {} end
 next_room.arrival.kind = "walk"
 show(next_room)
 assert(edits.u[1] == 471 and edits.u[2] == 473)
+function getSpecialExitsSwap(n)
+        return {["enter portal"] = ({[3710]=3711,[3723]=3724,[3737]=3725})[n]}
+end
 test_direction = "enter portal"
 for _, pair in ipairs({{3710,3711}, {3723,3724}, {3737,3725}}) do
         local school = view({})
