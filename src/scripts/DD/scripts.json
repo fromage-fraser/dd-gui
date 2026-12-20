@@ -6,6 +6,12 @@
         "name": "MapStorage"
   },
   {
+        "name": "MapReceiver"
+  },
+  {
+        "name": "MapDrawing"
+  },
+  {
         "name": "MapSession"
   },
   {

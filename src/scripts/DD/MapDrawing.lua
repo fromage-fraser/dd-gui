@@ -1,0 +1,582 @@
+if not DD_GUI.map_trial then return end
+
+local store = DD_GUI.MapStorage
+local drawing = {}
+DD_GUI.MapDrawing = drawing
+
+local directions = {n="north",s="south",e="east",w="west",u="up",d="down"}
+local tag = "dd_gui.map."
+local function same(a,b)
+  if a == b then return true end
+  if type(a) ~= "table" or type(b) ~= "table" then return false end
+  for k,v in pairs(a) do if not same(v,b[k]) then return false end end
+  for k in pairs(b) do if a[k] == nil then return false end end
+  return true
+end
+
+local function copy(t)
+  local result = {}
+  for k,v in pairs(t or {}) do result[k] = type(v)=="table" and copy(v) or v end
+  return result
+end
+
+local function point(n) return {getRoomCoordinates(n)} end
+local function cell(p) return table.concat(p,":") end
+local function owner(n)
+  if roomExists(n) then
+    local k = getRoomUserData(n,tag.."area")
+    if k and k ~= "" then return k,tonumber(getRoomUserData(n,tag.."generation")) end
+  end
+end
+
+local function starter(n)
+  return n >= 3700 and n <= 3737 and n ~= 3727 and getMapUserData("dd_gui.mud_school_vnums") == "1"
+end
+
+local function matches(area,r)
+  local k,gen = owner(r[2])
+  return (k == area and gen == r[3]) or
+    (area=="school" and r[3]==1 and starter(r[2]) and roomExists(r[2]))
+end
+
+local function field(edit,key,actual)
+  if edit[key] ~= nil and not same(actual,edit[key]) then edit.private[key] = true end
+  if edit.private[key] then edit[key] = actual end
+  return not edit.private[key]
+end
+
+local function capture(n,e)
+  field(e,"xyz",point(n))
+  field(e,"name",getRoomName(n))
+  field(e,"env",getRoomEnv(n))
+  field(e,"symbol",getRoomChar(n))
+  field(e,"ink",{getRoomCharColor(n)})
+  e.weight,e.locked = getRoomWeight(n),roomLocked(n)
+  e.notes = getAllRoomUserData(n)
+  e.costs = getExitWeights(n)
+end
+
+-- Native edits are reversible until the area record has been sealed.
+local function change(tx,undo)
+  tx[#tx+1] = undo
+end
+
+local function free(used,p)
+  if not used[cell(p)] then return p end
+  for radius=1,64 do
+    for dx=-radius,radius do
+      for dy=-radius,radius do
+        if math.max(math.abs(dx),math.abs(dy)) == radius then
+          local q = {p[1]+dx,p[2]+dy,p[3]}
+          if not used[cell(q)] then return q end
+        end
+      end
+    end
+  end
+  error("No free cell on this floor")
+end
+
+local function positions(a,rows,edits,retire)
+  local used, order, fixed = {}, {}, {}
+  for _,n in pairs(getAreaRooms(a) or {}) do
+    if not retire[n] and not rows[n] then used[cell(point(n))] = true end
+  end
+  for n,r in pairs(rows) do
+    local e = edits[tostring(n)]
+    local goal = {r[4],r[5],r[6]}
+    if e.private.xyz then
+      assert(not used[cell(e.xyz)],"Two personal positions overlap")
+      used[cell(e.xyz)] = true
+    else
+      -- Give unchanged rooms priority over incoming moves.
+      if same(e.xyz,goal) then fixed[n] = true end
+      order[#order+1] = n
+    end
+  end
+  table.sort(order,function(l,r)
+    if fixed[l] ~= fixed[r] then return fixed[l] == true end
+    return l < r
+  end)
+  -- Reserve all free official cells before looking for alternatives.
+  local displaced = {}
+  for _,n in ipairs(order) do
+    local e,r = edits[tostring(n)],rows[n]
+    local goal = {r[4],r[5],r[6]}
+    e.xyz,e.displaced = goal,nil
+    if used[cell(goal)] then displaced[#displaced+1] = e else used[cell(goal)] = true end
+  end
+  for _,e in ipairs(displaced) do
+    e.xyz,e.displaced = free(used,e.xyz),true
+    used[cell(e.xyz)] = true
+  end
+end
+
+local function paintRoom(tx,a,k,r,e,replay)
+  local n = r[2]
+  local fresh = not roomExists(n)
+  if fresh then
+    assert(addRoom(n))
+    change(tx,function() assert(deleteRoom(n)) end)
+    assert(setRoomArea(n,a))
+    assert(setRoomUserData(n,tag.."area",k))
+    assert(setRoomUserData(n,tag.."generation",tostring(r[3])))
+  end
+  assert(matches(k,r) and getRoomArea(n)==a,"Unconfirmed room number")
+  local function set(get,put,value)
+    local old = get(n)
+    if value ~= nil and old ~= value then
+      change(tx,function() put(n,old) end)
+      put(n,value)
+      assert(get(n)==value,"Native room field rejected")
+    end
+  end
+  local old = point(n)
+  if not same(old,e.xyz) then
+    change(tx,function() setRoomCoordinates(n,unpack(old)) end)
+    assert(setRoomCoordinates(n,unpack(e.xyz)))
+    assert(same(point(n),e.xyz),"Native placement failed")
+  end
+  set(getRoomName,setRoomName,e.name)
+  set(getRoomEnv,setRoomEnv,e.env)
+  if replay then
+    for key,value in pairs(e.notes or {}) do setRoomUserData(n,key,value) end
+    if e.weight then setRoomWeight(n,e.weight) end
+    if e.locked ~= nil then lockRoom(n,e.locked) end
+    if e.symbol then setRoomChar(n,e.symbol) end
+    if e.ink then setRoomCharColor(n,unpack(e.ink)) end
+  end
+  if fresh then
+    e.symbol,e.ink = getRoomChar(n),{getRoomCharColor(n)}
+  end
+end
+
+local function makeLabel(a,l)
+  l.id = assert(createMapLabel(a,l.text,l.x,l.y,l.z,234,210,152,34,31,30,20,9,true,false))
+end
+
+local function caption(tx,a,e,text)
+  local l = e.label
+  if l then
+    local actual = getMapLabel(a,l.id)
+    if not actual or actual.Text~=l.text or actual.X~=l.x or math.abs(actual.Y-l.y)>0.001 or actual.Z~=l.z then
+      e.label,e.private.label = nil,true
+      return
+    end
+    if text == l.text and e.xyz[1] == l.x and e.xyz[2]+0.75 == l.y and e.xyz[3]==l.z then return end
+    tx.cleanup[#tx.cleanup+1] = function() deleteMapLabel(a,l.id) end
+    e.label = nil
+  end
+  if text ~= "" and not e.private.label then
+    local label = {x=e.xyz[1],y=e.xyz[2]+0.75,z=e.xyz[3],text=text}
+    makeLabel(a,label)
+    change(tx,function() deleteMapLabel(a,label.id) end)
+    e.label = label
+  end
+end
+
+local function nativeExit(n,d)
+  return (getRoomExits(n) or {})[directions[d]]
+end
+
+local function link(tx,n,d,to)
+  local old = nativeExit(n,d)
+  if old == to then return end
+  local weight = getExitWeights(n)[d]
+  local door = getDoors(n)[d]
+  change(tx,function()
+    setExit(n,old or -1,d)
+    if weight then setExitWeight(n,d,weight) end
+    if door then setDoor(n,d,door) end
+  end)
+  assert(setExit(n,to or -1,d))
+  assert(nativeExit(n,d)==to,"Exit rejected")
+end
+
+-- Only replace a line if it is still the one we drew. Mudlet keeps
+-- the bends in absolute map coordinates, even when an endpoint moves.
+local function inkLine(n,d,spec)
+  if not spec then return end
+  assert(addCustomLine(n,spec.points,d,spec.style,spec.colour,true))
+  spec.drawn = assert(getCustomLines(n)[d])
+end
+
+local function artwork(tx,n,d,edit,edge,target)
+  local key = "line."..d
+  local old = edit[key]
+  local bent = edge and #edge>9 and edge[7]==0 and edit.xyz[3]==target[3]
+  if not old and not bent then return end
+  local actual = getCustomLines(n)[d]
+  if edit.private[key] or (old and not same(actual,old.drawn)) or (actual and not old) then
+    edit.private[key],edit[key] = true,nil
+    return
+  end
+  local spec
+  if bent then
+    local points = {edit.xyz}
+    for i=10,#edge,2 do points[#points+1]={edge[i],edge[i+1],target[3]} end
+    points[#points+1] = target
+    spec = {points=points,style=edge[8]==1 and "dash line" or "solid line",
+            colour=edge[9]==1 and {255,221,143} or {184,173,143}}
+    if old and same(spec.points,old.points) and spec.style==old.style and same(spec.colour,old.colour) then return end
+  end
+  change(tx,function()
+    if getCustomLines(n)[d] then removeCustomLine(n,d) end
+    inkLine(n,d,old)
+  end)
+  if old then assert(removeCustomLine(n,d)) end
+  inkLine(n,d,spec)
+  edit[key] = spec
+end
+
+local function flatten(area,c)
+  local data = {area=area,layout=c.layout,revision=c.revision,rooms={},links={}}
+  for _,r in pairs(c.rooms) do data.rooms[#data.rooms+1]=r end
+  for _,set in ipairs({c.edges,c.pending}) do
+    for _,r in pairs(set) do data.links[#data.links+1]=r end
+  end
+  return data
+end
+
+local function index(data)
+  local layer = {rooms={},edges={},pending={},layout=data.layout,revision=data.revision}
+  for _,r in ipairs(data.rooms) do layer.rooms[r[2]]=r end
+  for _,r in ipairs(data.links) do
+    local dest = r[6]=="" and layer.edges or layer.pending
+    dest[r[2]..r[3]]=r
+  end
+  return layer
+end
+
+function drawing.new(slot,session,recovery)
+  local view = {layers={},confirmed={},names={},conflicts={},ids={},slot=slot}
+  local layers,confirmed = view.layers,view.confirmed
+  slot.areas.drawings = slot.areas.drawings or {}
+  for k,data in pairs(slot.areas.drawings) do layers[k]=index(data) end
+
+  local function usable(k,n,gen)
+    local r = confirmed[k] and layers[k] and layers[k].rooms[n]
+    return r and not view.conflicts[n] and gen==r[3] and matches(k,r)
+  end
+
+  function view:canWalk(n,d,to)
+    if self.busy or self.waiting then return false end
+    if starter(n) and starter(to) then
+      return directions[d] or (d=="enter portal" and DD_GUI.school_portal(n,to))
+    end
+    if self.conflicts[n] or self.conflicts[to] then return false end
+    local k = self.ids[n] or owner(n)
+    if not k then return not self.ids[to] and not owner(to) and directions[d] end
+    local c = confirmed[k] and layers[k]
+    local edge = c and (c.edges[n..d] or c.pending[n..d])
+    return edge and c.rooms[n] and matches(k,c.rooms[n]) and edge[4]==to and
+      usable(edge[6]=="" and k or edge[6],to,edge[5])
+  end
+
+  function view:managedArea(a)
+    if a==getRoomArea(3700) and starter(3700) then return true end
+    return (getAreaUserData(a,tag.."area") or "") ~= ""
+  end
+
+  function view:directory(list)
+    self.handles = {}
+    for k,row in pairs(list) do
+      self.names[k],self.handles[k] = row[3],row[4]
+    end
+    if self.listRequested then
+      local names = {}
+      for k in pairs(list) do names[#names+1] = k end
+      table.sort(names)
+      cecho("<white>Available drawings: "..table.concat(names,", ").."<reset>\n")
+      self.listRequested = nil
+    end
+  end
+
+  local function areaNumber(tx,k,rows)
+    if k=="school" and starter(3700) then return getRoomArea(3700) end
+    local areas = getAreaTable()
+    for _,a in pairs(areas) do
+      if getAreaUserData(a,tag.."area")==k then return a end
+    end
+    if not next(rows) then return end
+    local name = view.names[k] or k
+    if areas[name] then name = name.." [DDMap "..k.."]" end
+    assert(not areas[name],"Area name conflict")
+    local a = assert(addAreaName(name))
+    change(tx,function() if not next(getAreaRooms(a) or {}) then deleteArea(a) end end)
+    assert(setAreaUserData(a,tag.."area",k))
+    return a
+  end
+
+  -- Recheck incoming crossings too. Other areas' interior exits are untouched.
+  local function crossings(tx,changed)
+    for k,c in pairs(layers) do
+      for _,e in pairs(c.pending) do
+        if (not changed or k==changed or e[6]==changed) and matches(k,c.rooms[e[2]]) then
+          local to = confirmed[k] and usable(e[6],e[4],e[5]) and e[4] or nil
+          local actual = nativeExit(e[2],e[3])
+          if not actual or actual==e[4] then link(tx,e[2],e[3],to) end
+        end
+      end
+    end
+  end
+
+  local function refresh()
+    if view.timer then return end
+    view.timer = tempTimer(0.04,function()
+      view.timer = nil
+      if session.view == view and session.active and not DD_GUI.room_withheld then updateMap() end
+    end)
+  end
+
+  function view:pause(k)
+    if k=="" then return end
+    confirmed[k] = nil
+    if session.stopWalk then session.stopWalk(k) end
+    if type(self.hint)=="table" and self.hint.area==k then self.waiting = true end
+  end
+
+  local function invalidate(k,c,old)
+    if not old or not session.stopWalk then return end
+    for id,r in pairs(old.rooms) do
+      if not c.rooms[id] or c.rooms[id][3]~=r[3] then session.stopWalk(k) return end
+    end
+    for _,set in ipairs({old.edges,old.pending}) do
+      for dir,e in pairs(set) do
+        if not same(e,c.edges[dir] or c.pending[dir]) then session.stopWalk(k) return end
+      end
+    end
+  end
+
+  local function install(k,c,recovered,follow)
+    assert(not view.busy)
+    local old,prior = layers[k],confirmed[k]
+    local previous = slot.personal[k] or {}
+    local edits = recovered and recovered.edits or copy(previous)
+    local retire,rows,tx = {},{},{cleanup={}}
+    local destructive = false
+    if old then
+      for _,set in ipairs({old.edges,old.pending}) do
+        for dir,e in pairs(set) do
+          local nextEdge = c.edges[dir] or c.pending[dir]
+          if (not nextEdge or nextEdge[4]~=e[4]) and roomExists(e[2]) and
+              ((getCustomLines(e[2]) or {})[e[3]] or getExitWeights(e[2])[e[3]]) then
+            destructive = true
+          end
+        end
+      end
+      for n,r in pairs(old.rooms) do
+        if not c.rooms[n] or c.rooms[n][3]~=r[3] then
+          if previous[tostring(n)] and matches(k,r) and not starter(n) then retire[n],destructive = true,true end
+          if not recovered and edits[tostring(n)] and edits[tostring(n)].generation==r[3] then
+            edits[tostring(n)] = nil
+          end
+        end
+      end
+    end
+    for n,r in pairs(c.rooms) do
+      local id = tostring(n)
+      if not retire[n] and roomExists(n) and (not matches(k,r) or
+         (not starter(n) and (not old or not old.rooms[n] or not previous[id]))) then
+        view.conflicts[n] = k
+      elseif not (k=="school" and starter(n)) then
+        local edit = edits[id]
+        if not edit or edit.generation~=r[3] then
+          edit = {generation=r[3],private={}}
+          edits[id] = edit
+          assert(retire[n] or not roomExists(n),"Missing drawing baseline")
+        elseif not recovered and roomExists(n) then capture(n,edit) end
+        if follow==n then edit.private.xyz = nil end
+        if not edit.private.name then edit.name = r[8] end
+        if not edit.private.env then edit.env = session.environment(r[7],r[9]) end
+        rows[n] = r
+      end
+    end
+    local data = flatten(k,c)
+    local backup
+    if destructive and slot.path and not recovered then
+      store.save(slot)
+      backup = slot.file
+    end
+
+    local function apply()
+      local a = areaNumber(tx,k,rows)
+      if next(rows) then positions(a,rows,edits,retire) end
+      -- Prepare the file before touching rooms. A pending record is never replayed.
+      local publish
+      if not recovered then publish = store.stage(slot,{data=data,edits=edits}) end
+      local captions = {}
+      if old then
+        for _,set in ipairs({old.edges,old.pending}) do
+          for dir,e in pairs(set) do
+            local n,d = e[2],e[3]
+            local nextEdge = c.edges[dir] or c.pending[dir]
+            if matches(k,old.rooms[n]) and not (starter(n) and starter(e[4])) and
+               (not nextEdge or nextEdge[4]~=e[4] or nextEdge[5]~=e[5] or nextEdge[6]~=e[6]) and
+               nativeExit(n,d)==e[4] then
+              if rows[n] and not retire[n] then artwork(tx,n,d,edits[tostring(n)]) end
+              link(tx,n,d,nil)
+            end
+          end
+        end
+      end
+      for n in pairs(retire) do
+        local edit = previous[tostring(n)]
+        if edit and edit.label then caption(tx,getRoomArea(n),copy(edit),"") end
+        assert(deleteRoom(n))
+      end
+      for n,r in pairs(rows) do
+        paintRoom(tx,a,k,r,edits[tostring(n)],recovered)
+      end
+      for _,e in pairs(c.edges) do
+        local n,d,to = e[2],e[3],e[4]
+        if not (starter(n) and starter(to)) and (rows[n] or starter(n)) and
+           (rows[to] or starter(to)) and matches(k,c.rooms[n]) and matches(k,c.rooms[to]) then
+          link(tx,n,d,to)
+          if rows[n] and rows[to] then
+            local edit = edits[tostring(n)]
+            if recovered then
+              local before = previous[tostring(n)]
+              edit["line."..d] = before and before["line."..d]
+            end
+            artwork(tx,n,d,edit,e,edits[tostring(to)].xyz)
+          end
+          if e[7]==1 or (d~="u" and d~="d" and c.rooms[n][6]~=c.rooms[to][6]) then
+            captions[n] = d:upper().." to floor "..c.rooms[to][6]
+          end
+        end
+      end
+      layers[k],confirmed[k] = c,not recovered
+      crossings(tx,k)
+      for n,r in pairs(rows) do
+        local e = edits[tostring(n)]
+        local text = r[10]
+        if captions[n] then text = text=="" and captions[n] or text.." / "..captions[n] end
+        if recovered then
+          e.label = previous[tostring(n)] and previous[tostring(n)].label
+          for d,w in pairs(e.costs or {}) do if directions[d] and nativeExit(n,d) then setExitWeight(n,d,w) end end
+        end
+        caption(tx,a,e,text)
+        if e.displaced then setRoomUserData(n,tag.."displaced","1")
+        else clearRoomUserDataItem(n,tag.."displaced") end
+      end
+      if publish then publish() end
+    end
+    view.busy = true
+    local ok,err = pcall(apply)
+    if not ok then
+      layers[k],confirmed[k] = old,prior
+      local restored = true
+      if backup then restored = loadMap(backup)
+      else
+        for i=#tx,1,-1 do if not pcall(tx[i]) then restored=false end end
+      end
+      view.busy = nil
+      if not restored or (destructive and not backup) then session.rebuildRequired() end
+      error(err)
+    end
+    for _,cleanup in ipairs(tx.cleanup) do pcall(cleanup) end
+    view.busy = nil
+    if old then for n in pairs(old.rooms) do if view.ids[n]==k then view.ids[n]=nil end end end
+    for n,r in pairs(c.rooms) do
+      view.ids[n] = k
+      if rows[n] then view.conflicts[n] = nil end
+    end
+    slot.areas.drawings[k],slot.personal[k] = data,edits
+    invalidate(k,c,old)
+    if not recovered then
+      refresh()
+      if slot.path then session.checkpoint() end
+    end
+  end
+
+  function view:withdraw(k)
+    if layers[k] then
+      install(k,{rooms={},edges={},pending={},revision="0",layout="0"})
+      confirmed[k] = nil
+    end
+  end
+
+  function view:follow(n)
+    local k = self.ids[n]
+    if k and confirmed[k] and not starter(n) then
+      install(k,layers[k],nil,n)
+      return true
+    end
+  end
+
+  function view:commit(k,c)
+    install(k,c)
+    if self.current and type(self.hint)=="table" and self.hint.area==k then
+      local pending = self.waiting
+      self:live(self.current,self.hint)
+      if pending and not self.waiting and not DD_GUI.room_withheld then centerview(self.current.vnum) end
+    end
+    if next(self.conflicts) and not self.warned then
+      self.warned = true
+      cecho("<yellow>Kept an unverified native room. Use ddmap conflicts to review.<reset>\n")
+    end
+  end
+
+  function view:localEdit(n)
+    slot.areas.localEdits = slot.areas.localEdits or {}
+    local set,id = slot.areas.localEdits,tostring(n)
+    local e = set[id]
+    if not roomExists(n) then
+      e = {private={}}
+      set[id] = e
+    elseif e then
+      field(e,"name",getRoomName(n))
+      field(e,"env",getRoomEnv(n))
+      local weights = getExitWeights(n)
+      for d in pairs(directions) do
+        local key = "weight."..d
+        field(e,key,weights[d] or 0)
+      end
+    end
+    return e,field
+  end
+
+  function view:remember(n,e)
+    e.name,e.env = getRoomName(n),getRoomEnv(n)
+    e.symbol,e.ink = getRoomChar(n),{getRoomCharColor(n)}
+    local weights = getExitWeights(n)
+    for d in pairs(directions) do e["weight."..d] = weights[d] or 0 end
+  end
+
+  function view:live(info,hint)
+    local n = info.vnum
+    self.current,self.hint,self.waiting = info,hint,false
+    if type(hint)=="table" and hint.mode=="managed" and type(hint.area)=="string" then
+      local k = hint.area
+      self.names[k] = info.area
+      if starter(n) and k=="school" then return true,true end
+      if usable(k,n,hint.generation) then
+        local edit = slot.personal[k][tostring(n)]
+        session.liveFields(info,edit,field)
+        return true,true
+      end
+    elseif (not hint or (type(hint)=="table" and hint.mode=="local")) and
+           not owner(n) and not self.ids[n] then
+      if starter(n) then return true,true end
+      if not roomExists(n) or getRoomUserData(n,tag.."local")=="1" then
+        return false
+      end
+      self.conflicts[n] = "local"
+    end
+    self.waiting = true
+    return true,false
+  end
+
+  function view:close()
+    if self.timer then killTimer(self.timer) end
+  end
+
+  for k,c in pairs(layers) do
+    for n in pairs(c.rooms) do view.ids[n]=k end
+  end
+  store.replay(slot,recovery,function(record)
+    install(record.data.area,index(record.data),record)
+  end)
+  crossings({})
+  return view
+end
