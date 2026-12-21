@@ -48,6 +48,10 @@ local function verify(h, data, old, preview)
     elseif old and r[1] == "x" then
       assert(#r == 3 and old.rooms[r[2]] and old.rooms[r[2]][3] == r[3] and not gone[r[2]])
       gone[r[2]] = true
+    elseif h.kind == "access" then
+      assert(#r==3 and key(r[2]) and not areas[r[2]] and decimal(r[3]))
+      assert((r[1]=="l" and r[3]=="0") or (r[1]=="m" and r[3]~="0" and tonumber(r[3])<=2147483647))
+      areas[r[2]],na = r,na+1
     elseif r[1] == "a" then
       assert(h.kind == "list" and #r == 4 and key(r[2]) and type(r[3]) == "string" and token(r[4]))
       assert(not areas[r[2]] and not handles[r[4]])
@@ -128,6 +132,12 @@ function receiver.new(session, draw, send)
     self.error = tostring(err)
     if not h or not token(h.id) then return end
     local area = h.area
+    if h.kind=="access" and draw.requiresAccess then
+      draw:hold()
+      send(self.repairing and "Cancel" or "Repair",h.id)
+      self.repairing = true
+      return
+    end
     if area ~= "" and not key(area) then return send("Cancel",h.id) end
     local retry = not blocked[area]
     blocked[area] = true
@@ -137,11 +147,15 @@ function receiver.new(session, draw, send)
   end
 
   local function accept(h,copy,msg)
-    if h.kind == "list" then
+    if h.kind == "access" then
+      draw:permissions(copy.areas)
+      self.repairing = nil
+    elseif h.kind == "list" then
       draw:directory(copy.areas)
     else
       draw:commit(h.area,copy)
     end
+    self.error = nil
     copy.last = msg
     store[h.area],blocked[h.area] = copy,nil
     discard()
@@ -149,6 +163,15 @@ function receiver.new(session, draw, send)
   end
   local function receive(event,msg)
     target = stage and stage.h
+    if event == "Retry" and draw.requiresAccess then
+      if key(msg.area) and draw.allowed and draw.allowed[msg.area] then
+        draw:pause(msg.area)
+        blocked[msg.area] = true
+        cecho("<yellow>Map update paused. Use ddmap refresh if it doesn't recover.<reset>\n")
+      end
+      return
+    end
+    if event == "Unavailable" and draw.requiresAccess then return end
     if event == "Unavailable" then
       if key(msg.area) then
         blocked[msg.area] = true
@@ -195,7 +218,11 @@ function receiver.new(session, draw, send)
       assert(integer(msg.pages,0,128) and integer(msg.bytes,0,3072*msg.pages))
       assert(integer(msg.areas,0,512) and integer(msg.rooms,0,65536) and integer(msg.links,0,msg.rooms*6))
       assert(msg.base == nil and decimal(msg.layout) and decimal(msg.revision))
-      assert((msg.kind == "list" and msg.area == "" and msg.layout == "0" and msg.rooms == 0)
+      if msg.kind=="access" then
+        assert(draw.requiresAccess)
+        draw:hold()
+      end
+      assert(((msg.kind == "list" or msg.kind=="access") and msg.area == "" and msg.layout == "0" and msg.rooms == 0)
           or (msg.kind == "area" and key(msg.area) and msg.layout ~= "0" and msg.areas == 0 and msg.rooms > 0))
       local previous = store[msg.area]
       assert(not previous or previous.session ~= session or
@@ -207,7 +234,7 @@ function receiver.new(session, draw, send)
       return
     end
     if not stage or msg.id ~= stage.h.id then
-      if event == "End" and key(msg.area) and not seen[msg.id] then
+      if event == "End" and (key(msg.area) or msg.kind=="access") and not seen[msg.id] then
         target = msg
         error("missing Begin")
       end

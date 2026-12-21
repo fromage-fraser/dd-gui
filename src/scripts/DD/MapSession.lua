@@ -1,3 +1,4 @@
+local auto={}
 local function newSession(consent)
 
 -- Mudlet keeps globals alive across package updates. Finish the old session
@@ -33,6 +34,8 @@ end
 hide()
 
 local function closeUpdates()
+        if session.cleanup then killTimer(session.cleanup) session.cleanup=nil end
+        session.deadline,session.confirm=nil,nil
         if session.watch then killTimer(session.watch) session.watch = nil end
         if session.receiver then session.receiver.close() end
         if session.view then session.view:close() end
@@ -50,7 +53,10 @@ local function freeze(err)
         DD_GUI.mapper_loaded = false
         hide()
         if resetMapper then resetMapper() end
-        cecho("<red>Map paused. " .. session.blocked .. "\nUse ddmap retry after fixing the problem.<reset>\n")
+        session.problem=session.slot and
+                "Your map couldn't be saved. Leave Mudlet open, check space and permissions, then use ddmap retry." or
+                "Your saved map couldn't be opened. Use ddmap backups to check your recovery options."
+        cecho("<red>"..session.problem.."<reset>\n")
         return false
 end
 
@@ -122,21 +128,62 @@ local function retire(blackout)
         return finishDetach()
 end
 
+local function walking()
+        return (DD_GUI.travel and DD_GUI.travel.pending) or
+                (DD_GUI.MapperState and DD_GUI.MapperState.route)
+end
+
+local function cancelSave()
+        if session.timer then killTimer(session.timer) end
+        session.timer,session.deadline,session.saveDue=nil,nil,nil
+end
+
 function session.save()
         if not session.guard() then return false end
         local ok, err = pcall(store.save, session.slot)
         if not ok then return freeze(err) end
+        cancelSave()
         return true
 end
 
 function session.checkpoint()
         if not updates then return session.save() end
-        if not session.slot or not session.slot.path then return end
+        local slot=session.slot
+        if not slot or not slot.path then return end
+        if session.saveDue and session.timer then return end
         if session.timer then killTimer(session.timer) end
-        session.timer = tempTimer(60,function()
-                session.timer = nil
-                if session.active and session.slot.path then session.save() end
-        end)
+        local now=getEpoch()
+        session.deadline=session.deadline or now+300
+        if (slot.changes or 0)>=100 then session.deadline=math.min(session.deadline,now) end
+        session.saveDue=session.deadline<=now
+        local function due()
+                if session.slot~=slot or not session.active then return end
+                session.saveDue=true
+                if (session.view and session.view.busy) or walking() then
+                        session.timer=tempTimer(0.25,due)
+                        return
+                end
+                session.timer=nil
+                session.save()
+        end
+        session.timer=tempTimer(math.max(0.05,math.min(60,session.deadline-now)),due)
+end
+
+local function maintenance(slot)
+        if slot.cleanupWarning then
+                echo("Keeping older map saves because cleanup couldn't finish.\n")
+        end
+        if not slot.todo then return end
+        local function tick()
+                if not session.active or session.slot~=slot then return end
+                if not walking() and not (session.view and session.view.busy) then
+                        local ok,more=pcall(store.clean,slot,1)
+                        if not ok then echo("Map cleanup paused. "..tostring(more).."\n") end
+                        if not ok or not more then session.cleanup=nil return end
+                end
+                session.cleanup=tempTimer(0.05,tick)
+        end
+        session.cleanup=tempTimer(1,tick)
 end
 
 function session.rebuildRequired()
@@ -156,6 +203,33 @@ end
 
 function session.command(target)
         if session.active and not session.guard() then return false end
+        local restore=target:match("^restore (%d%d%d%d%d%d%d%d)$")
+        local recover=target:match("^recover (%d%d%d%d%d%d%d%d)$")
+        local confirm=target:match("^recover (%d%d%d%d%d%d%d%d) confirm$")
+        if target=="backups" or restore or recover or confirm then
+                if not identity or identity.temporary or (session.slot and not session.active) then
+                        echo("Use ddmap retry for unsaved work. Recovery needs your permanent map.\n")
+                elseif target=="backups" then
+                        local ok,result=pcall(store.backups,identity,session.slot)
+                        echo(ok and result or "Cannot read your backups. Check your map folder and permissions.\n")
+                elseif session.active then
+                        echo("Your map is open. Use recovery only when a saved map fails to open.\n")
+                elseif recover then
+                        session.confirm={name=recover,id=identity.session}
+                        echo("Exact rollback skips later edits and keeps the old files separately.\n"..
+                                "Use ddmap restore "..recover.." to catch up, or ddmap recover "..
+                                recover.." confirm to roll back.\n")
+                elseif restore then
+                        session.confirm=nil
+                        session.retry({name=restore})
+                elseif session.confirm and session.confirm.id==identity.session and session.confirm.name==confirm then
+                        session.confirm=nil
+                        session.retry(confirm)
+                else
+                        echo("First run ddmap recover with the eight-digit save number.\n")
+                end
+                return true
+        end
         local v = session.view
         if not v and not target:match("^showall") then return end
         local k = target:match("^get ([a-z0-9_-]+)$")
@@ -172,7 +246,11 @@ function session.command(target)
                         if DD_GUI.travel then DD_GUI.travel:stop() end
                         send(target=="showall" and "ShowAll" or "HideAll")
                 end
-        elseif target=="refresh" then send("Get")
+        elseif target=="refresh" then
+                if v.requiresAccess and v.holdAccess then
+                        if DD_GUI.travel then DD_GUI.travel:stop() end
+                        sendGMCP("DDMap.Hello {}")
+                else send("Get") end
         elseif target=="list" then v.listRequested=true send("List")
         elseif k then
                 if v.handles and v.handles[k] then send("Get",nil,v.handles[k])
@@ -184,41 +262,100 @@ function session.command(target)
         return true
 end
 
+function session.cover()
+        DD_GUI.mapper_loaded = false
+        hide()
+end
+
+local function reveal()
+        DD_GUI.mapper_loaded = true
+        if DD_GUI.Mapper and not DD_GUI.room_withheld then
+                DD_GUI.Mapper:show()
+                if DD_GUI.RoomFade then DD_GUI.RoomFade:reveal("map") end
+        end
+end
+
 local function deliverRoom()
         if not bound or not pending or not session.guard() then return end
         local room = pending
+        if consent and consent.auto and (not identity or type(room.map)~="table" or
+           room.map.session~=identity.session) then
+                if DD_GUI.travel then DD_GUI.travel:stop() end
+                session.located=false
+                session.cover()
+                pending=nil
+                if not session.requestedLocation then
+                        session.requestedLocation=true
+                        sendGMCP('Core.Supports.Add ["Room 1"]')
+                end
+                return
+        end
+        session.requestedLocation=nil
+        if session.view and session.view.requiresAccess and not session.view:accepts(room.map) then
+                if session.located and DD_GUI.travel then DD_GUI.travel:stop() end
+                session.located = false
+                session.cover()
+                return
+        end
         if session.timer then session.checkpoint() end
         pending = nil
         if gmcp.Room and gmcp.Room.Info == room then
                 session.located = true
                 map.eventHandler("gmcp.Room.Info")
+                if session.view and session.view.requiresAccess then
+                        if session.view.waiting then session.cover()
+                        elseif not DD_GUI.mapper_loaded then reveal() end
+                end
                 if session.active and DD_GUI.refresh_exit_status_from_gmcp then
                         DD_GUI.refresh_exit_status_from_gmcp()
                 end
         end
 end
 
+function session.resumeMap()
+        if not session.active then return end
+        if pending then deliverRoom()
+        elseif session.located and not session.view.waiting and session.view:accepts(session.view.hint) then
+                reveal()
+        end
+end
+
 local function activate(recovery)
         if not started or not identity or session.blocked or session.active or (updates and not bound) then return end
-        local slot,backup,touched
+        local slot,backup,touched,first,original
         local ok, err = pcall(function()
                 -- Check every storage path before replacing the resident map.
                 slot = store.open(identity)
+                if consent and slot.starting then original=store.original(slot) end
                 backup = store.preserve()
                 session.residentBackup = backup or session.residentBackup
                 touched = true
                 store.load(slot, recovery)
+                first=slot.starting and not recovery and slot.generation=="starting"
+                if not identity.access and slot.areas.accessRequired then
+                        error("This map needs a DD4 server with area access support. Your saved copy is safe.")
+                end
                 if configureMapper then configureMapper() end
                 if updates then
                         session.view = DD_GUI.MapDrawing.new(slot,session,recovery)
-                        if identity.withdrawn then session.view:reconcile(identity.withdrawn) end
+                        if recovery then store.finish(slot) end
+                        if identity.access then
+                                session.view.requiresAccess = true
+                                session.view:hold()
+                        elseif identity.withdrawn then
+                                session.view:reconcile(identity.withdrawn)
+                        end
                         session.receiver = updates.new(identity.session,session.view,send)
-                elseif slot.legacy then
+                elseif slot.legacy or recovery then
                         store.replay(slot,recovery,function()
                                 error("The old trial has pending drawings. Load the full mapper before retrying.")
                         end)
                 end
                 store.finish(slot)
+                if slot.path and consent and consent.enable then
+                        store.preference(slot,false)
+                        consent.enable=nil
+                end
         end)
         if not ok then
                 store.close(slot)
@@ -235,6 +372,20 @@ local function activate(recovery)
                 return freeze(err)
         end
         session.slot, session.active = slot, true
+        if first and consent and consent.auto then
+                echo(((original or backup) and "Your old map is backed up. " or "")..
+                     "You start with Mud School and the places DD4 remembers. Walk other paths to learn them again.\n")
+        end
+        maintenance(slot)
+        if recovery then
+                if slot.oldChoices then
+                        echo("This earlier save has no separate room preferences. Check your notes and Avoid settings.\n")
+                elseif slot.applied then
+                        echo("Applied room preferences to "..slot.applied.." matching rooms. Skipped "..slot.missed..".\n")
+                end
+                echo("Opened a new checkpoint. Earlier files are protected. "..
+                        "Check any local rooms, drawing changes and artwork.\n")
+        end
         -- Some Mudlet versions don't send an event for every native load.
         -- Movement and saves also check synchronously, before doing anything.
         session.watch = tempTimer(1, function()
@@ -246,12 +397,11 @@ local function activate(recovery)
                 cecho("<yellow>Show All is off. Your character map is back.<reset>\n")
         end
         session.wasPreview = slot.preview
-        if missed or recovery then missed = nil send("Get") end
-        DD_GUI.mapper_loaded = true
-        if DD_GUI.Mapper and not DD_GUI.room_withheld then
-                DD_GUI.Mapper:show()
-                if DD_GUI.RoomFade then DD_GUI.RoomFade:reveal("map") end
+        if missed or recovery then
+                missed = nil
+                if identity.access then sendGMCP("DDMap.Hello {}") else send("Get") end
         end
+        if not identity.access then reveal() end
         deliverRoom()
         return true
 end
@@ -301,10 +451,11 @@ local function ready()
                 retire()
                 return
         end
+        if consent and consent.auto and (r.ticket~=consent.token or r.access~=1 or r.withdrawn~=32) then return end
         if session.retired[r.session] then return end
         if consent and (r.world~=consent.world or (not consent.opened and r.mode~="player") or (r.mode=="player" and
            (r.temporary or r.character~=consent.character)) or
-           type(r.withdrawn)~="number" or r.withdrawn<0 or r.withdrawn>31 or r.withdrawn%1~=0) then
+           type(r.withdrawn)~="number" or r.withdrawn<0 or (r.withdrawn>31 and not (r.withdrawn==32 and r.access==1)) or r.withdrawn%1~=0) then
                 DD_GUI.MapPilot.command("off")
                 return
         end
@@ -324,7 +475,7 @@ local function ready()
         end
         session.epoch = session.epoch + 1
         identity = {world = r.world, character = r.character, mode = r.mode,
-                temporary = r.temporary, session = r.session, withdrawn = r.withdrawn}
+                temporary = r.temporary, session = r.session, withdrawn = r.withdrawn, access = r.withdrawn==32 and r.access==1}
         activate()
         -- A first save can change a temporary identity without moving.
         -- Ask DD4 for a fresh location instead of trusting the previous one.
@@ -346,7 +497,7 @@ on("gmcp.DDMap.Reset", function()
         end
 end)
 if updates then
-        for _,kind in ipairs({"Begin","Page","End","Delta","Cancel","Unavailable"}) do
+        for _,kind in ipairs({"Begin","Page","End","Delta","Cancel","Unavailable","Retry"}) do
                 on("gmcp.DDMap."..kind,function()
                         if session.receiver and gmcp.DDMap and session.guard() then
                                 session.receiver.packet(kind,gmcp.DDMap[kind])
@@ -431,7 +582,7 @@ end)
 local function subscribe(refresh)
         if disabled or consent then return end
         offline = false
-        sendGMCP(updates and 'Core.Supports.Add ["DDMap 1","DDMap.Delta 1"]' or 'Core.Supports.Add ["DDMap 1"]')
+        sendGMCP(updates and 'Core.Supports.Add ["DDMap 1","DDMap.Delta 1","DDMap.Access 1"]' or 'Core.Supports.Add ["DDMap 1"]')
         if refresh then sendGMCP("DDMap.Hello {}") end
 end
 on("sysProtocolEnabled", function(_, protocol)
@@ -464,8 +615,7 @@ end
 
 end
 
--- The private launcher still runs the older compatibility fixtures. Normal
--- profiles leave the shared mapper alone until the player confirms the offer.
+-- The private compatibility launcher still exercises the older receiver.
 local disposable = DD_GUI.map_trial == true
 local previous = DD_GUI.MapPilot
 if previous and previous.unload then previous.unload() end
@@ -490,11 +640,12 @@ end
 
 local function unsubscribe()
         sendGMCP('DDMap.Pilot "off"')
-        sendGMCP('Core.Supports.Remove ["DDMap.Delta","DDMap","DDMap.Pilot"]')
+        sendGMCP('Core.Supports.Remove ["DDMap.Delta","DDMap","DDMap.Pilot","DDMap.Access"]')
 end
 
 local function pause(connected)
         cancel()
+        local automatic=consent and consent.auto
         local running = consent ~= nil
         consent = nil
         if running then
@@ -503,12 +654,223 @@ local function pause(connected)
                 if session then session.shutdown() end
                 DD_GUI.map_on_hold = true
                 DD_GUI.map_trial = false
-                say("Pilot paused. DD4 can still remember your walks.")
+                if not automatic then say("Pilot paused.") end
         end
         if connected then unsubscribe() end
 end
 
+local function cover()
+        DD_GUI.map_on_hold=true
+        if DD_GUI.travel then DD_GUI.travel:stop() end
+        if DD_GUI.MapLandmarks then DD_GUI.MapLandmarks.hide() end
+        if DD_GUI.Mapper then DD_GUI.Mapper:hide() end
+        if closeMapWidget then pcall(closeMapWidget) end
+        if closeAllMapViews then pcall(closeAllMapViews)
+        elseif getMapViewIds and closeMapView then
+                for _,id in pairs(getMapViewIds() or {}) do pcall(closeMapView,id) end
+        end
+end
+
+local function message(reason,quiet)
+        if auto.reason~=reason and not quiet then say(reason) end
+        auto.reason=reason
+end
+
+local function cancelClock()
+        if auto.timer then killTimer(auto.timer) end
+        auto.timer=nil
+end
+
+local function stopWatching(connected)
+        cancelClock()
+        if auto.probe and connected then sendGMCP('Core.Supports.Remove ["DDMap.Auto"]') end
+        auto.probe,auto.waiting=nil,nil
+end
+
+local function reset()
+        stopWatching(false)
+        pause(false)
+        auto={}
+        if not disposable then cover() end
+end
+
+local function legacy()
+        if consent or auto.off or auto.converted or request then return end
+        DD_GUI.map_on_hold=false
+        if not DD_GUI.shared_map_allowed() then cover() return end
+        if DD_GUI.mapper_loaded then
+                if DD_GUI.Mapper and not DD_GUI.room_withheld then DD_GUI.Mapper:show() end
+                return
+        end
+        DD_GUI.school_load_attempted=nil
+        if initialise_mapper() then
+                load_dd_mapper()
+                if DD_GUI.Mapper and not DD_GUI.room_withheld then DD_GUI.Mapper:show() end
+        end
+end
+
+local begin
+local function timeout()
+        cancelClock()
+        local probe=auto.probe
+        auto.timer=tempTimer(8,function()
+                auto.timer=nil
+                if DD_GUI.MapPilot~=pilot or probe~=auto.probe or auto.off or request then return end
+                if consent and consent.opened then return end
+                if auto.replied and not auto.retried then
+                        auto.retried=true
+                        if consent then pause(true) end
+                        begin(true)
+                elseif auto.replied then
+                        stopWatching(true)
+                        if consent then pause(true) end
+                        message("Map startup paused. Use ddmap on to try again.")
+                elseif auto.room then
+                        message("This server hasn't offered automatic maps.",true)
+                        legacy()
+                end
+        end)
+end
+
+begin=function(force)
+        if disposable or consent or request or auto.off or (auto.probe and not force) then return end
+        if DD_GUI.MapSession and DD_GUI.MapSession.blocked then cover() return end
+        cover()
+        DD_GUI.mapWatchNumber=(DD_GUI.mapWatchNumber or 0)+1
+        local clock=tostring(getEpoch()):gsub("%D","")
+        auto.probe=(string.rep("0",32)..clock..string.format("%08x",DD_GUI.mapWatchNumber)):sub(-32)
+        auto.waiting=nil
+        sendGMCP('Core.Supports.Add ["DDMap.Auto 1"]')
+        sendGMCP('DDMap.Auto "watch:'..auto.probe..'"')
+        if auto.room then timeout() end
+end
+
+local function openSession(id)
+        consent=id
+        cancel()
+        DD_GUI.map_on_hold,DD_GUI.map_trial=false,true
+        newSession(consent)
+        DD_GUI.MapSession.bootstrap()
+        load_dd_mapper()
+        sendGMCP('Core.Supports.Add ["Room 1"]')
+end
+
+function pilot.control(action)
+        if disposable then return false end
+        local s=DD_GUI.MapSession
+        if action=="status" then
+                if s and s.blocked then say(s.problem or "Map paused. Use ddmap retry.")
+                elseif consent then
+                        if s and s.receiver and s.receiver.error then say("Map update interrupted. Try ddmap refresh if it stays paused.")
+                        elseif DD_GUI.room_withheld then say("Your map is hidden until you can see again.")
+                        elseif s and s.located and s.active and DD_GUI.mapper_loaded then say("Your character map is open.")
+                        else say("Waiting for a visible room and current map access.") end
+                else say(auto.reason or "Waiting for DD4 to identify this character.") end
+                return true
+        end
+        if action=="refresh" and auto.failed and not auto.off then action="on" end
+        if action~="off" and action~="on" then return false end
+        if not consent and not DD_GUI.map_on_hold and not auto.off and not auto.replied then return false end
+        if action=="off" then
+                local saved=false
+                if consent and s and s.slot and s.slot.path then
+                        saved=pcall(DD_GUI.MapStorage.preference,s.slot,true)
+                elseif consent and consent.opened then
+                        saved=pcall(function()
+                                local slot=DD_GUI.MapStorage.open(consent)
+                                local ok=pcall(DD_GUI.MapStorage.preference,slot,true)
+                                DD_GUI.MapStorage.close(slot)
+                                assert(ok)
+                        end)
+                end
+                auto.off=true
+                stopWatching(true)
+                pause(true)
+                cover()
+                message(saved and "Your map is off. Use ddmap on to open it." or
+                        "Mapping is off for this login only. Use ddmap on to try again.")
+        elseif consent or (s and s.blocked) then
+                pilot.control("status")
+        else
+                auto.off,auto.retried,auto.enable,auto.failed=nil,nil,true,nil
+                message("Requesting your map from DD4.")
+                begin(true)
+        end
+        return true
+end
+
+watch("gmcp.DDMap.Auto",function()
+        local r=gmcp.DDMap and gmcp.DDMap.Auto
+        if disposable or auto.off or not auto.probe or request or type(r)~="table"
+           or r.probe~=auto.probe or type(r.recording)~="boolean" then return end
+        if r.state=="stopped" or r.state=="failed" then
+                if not consent or consent.token~=r.token or not consent.auto then return end
+                pause(false)
+                cover()
+                if r.state=="failed" then
+                        stopWatching(true)
+                        auto.failed=true
+                        message("Map access paused. Try ddmap refresh.")
+                else
+                        message("Map delivery is paused. You can keep playing.")
+                end
+                return
+        end
+        if consent then return end
+        auto.replied=true
+        local token=DD_GUI.MapStorage.token
+        if r.state=="started" then
+                if not auto.waiting or r.token~=auto.waiting.token then return end
+                local id=auto.waiting
+                auto.waiting=nil
+                auto.converted=true
+                auto.enable=nil
+                openSession(id)
+                timeout()
+                return
+        end
+        if r.state=="offer" then
+                if not token(r.token) or not token(r.world) or not token(r.character) or
+                   (auto.waiting and auto.waiting.token==r.token) then return end
+                cover()
+                if DD_GUI.MapSession and DD_GUI.MapSession.blocked then
+                        stopWatching(true)
+                        auto.failed=true
+                        message("Resolve the paused save with ddmap retry, then use ddmap on.")
+                        return
+                end
+                local id={auto=true,token=r.token,world=r.world,character=r.character,enable=auto.enable}
+                local ok,off=pcall(DD_GUI.MapStorage.disabled,id)
+                if ok and off and not id.enable then
+                        auto.off=true
+                        stopWatching(true)
+                        message("Your map is off. Use ddmap on to open it.")
+                        return
+                end
+                auto.waiting=id
+                sendGMCP('Core.Supports.Add ["DDMap 1","DDMap.Pilot 1","DDMap.Delta 1","DDMap.Access 1"]')
+                sendGMCP('DDMap.Auto "accept:'..id.token..'"')
+                timeout()
+                return
+        end
+        local reasons={
+                manual="Automatic maps are off. Pilot testers can use ddmap pilot on.",
+                off="Map delivery is paused. You can keep playing.",
+                restricted="Automatic maps aren't enabled for this character.",
+                saving="Your character map will open after your first save.",
+                hidden="Waiting for a visible room.",
+                expired="The map offer expired. Use ddmap on to try again."
+        }
+        if not reasons[r.state] then return end
+        cancelClock()
+        auto.waiting=nil
+        local fallback=r.state=="manual" or r.state=="off" or r.state=="restricted"
+        message(reasons[r.state],r.state=="hidden" or (fallback and not auto.enable and not auto.converted))
+        if fallback then legacy() else cover() end
+end)
+
 function pilot.unload()
+        stopWatching(true)
         pause(consent or request)
         for _,id in ipairs(handlers) do pcall(killAnonymousEventHandler,id) end
         handlers = {}
@@ -527,6 +889,11 @@ local function waitFor(kind,seconds)
 end
 
 function pilot.command(action)
+        if consent and consent.auto then
+                if action=="off" then pilot.control("off") else pilot.control("status") end
+                return
+        end
+        if action=="on" or action=="off" then stopWatching(true) end
         if action=="off" then
                 pause(true)
                 return
@@ -537,7 +904,7 @@ function pilot.command(action)
                         return
                 end
                 waitFor("confirm",10)
-                sendGMCP('Core.Supports.Add ["DDMap 1","DDMap.Delta 1"]')
+                sendGMCP('Core.Supports.Add ["DDMap 1","DDMap.Delta 1","DDMap.Access 1"]')
                 sendGMCP('DDMap.Pilot "'..offer.token..'"')
                 return
         end
@@ -552,7 +919,7 @@ function pilot.command(action)
                 return
         end
         waitFor(action,8)
-        sendGMCP('Core.Supports.Add ["DDMap.Pilot 1"]')
+        sendGMCP('Core.Supports.Add ["DDMap.Pilot 1","DDMap.Access 1"]')
         sendGMCP('DDMap.Pilot "'..action..'"')
 end
 
@@ -560,9 +927,10 @@ watch("gmcp.DDMap.Pilot",function()
         local r = gmcp.DDMap and gmcp.DDMap.Pilot
         if type(r)~="table" then return end
         if r.state=="stopped" then
+                if consent and consent.auto then return end
                 local running = consent or request=="confirm"
                 pause(false)
-                if running then sendGMCP('Core.Supports.Remove ["DDMap.Delta","DDMap","DDMap.Pilot"]') end
+                if running then sendGMCP('Core.Supports.Remove ["DDMap.Delta","DDMap","DDMap.Pilot","DDMap.Access"]') end
         elseif r.state=="refresh" and consent then
                 DD_GUI.MapSession.refreshPilot()
         elseif r.state=="denied" and request then
@@ -578,19 +946,41 @@ watch("gmcp.DDMap.Pilot",function()
                 waitFor("offer",55)
                 say("Your new map starts with Mud School and places DD4 remembers you exploring. Walk other paths again. Your old shortcuts, notes and Avoid choices won't be imported. Use ddmap pilot confirm to switch for this login or ddmap pilot off to cancel.")
         elseif request=="confirm" and offer and r.state=="started" then
-                consent = offer
-                cancel()
-                DD_GUI.map_on_hold, DD_GUI.map_trial = false, true
-                newSession(consent)
-                DD_GUI.MapSession.bootstrap()
-                load_dd_mapper()
-                sendGMCP('Core.Supports.Add ["Room 1"]')
+                openSession(offer)
         end
 end)
 
-watch("sysConnectionEvent",function() pause(false) end)
-watch("sysDisconnectionEvent",function() pause(false) end)
-watch("sysExitEvent",function() pause(false) end)
+watch("sysConnectionEvent",reset)
+watch("sysDisconnectionEvent",reset)
+watch("sysExitEvent",reset)
 watch("sysProtocolDisabled",function(_,protocol)
-        if tostring(protocol):lower()=="gmcp" then pause(false) end
+        if tostring(protocol):lower()=="gmcp" then reset() end
 end)
+watch("sysProtocolEnabled",function(_,protocol)
+        if tostring(protocol):lower()=="gmcp" then begin() end
+end)
+watch("gmcp.Room.Info",function()
+        if disposable or request or consent or auto.off then return end
+        if not auto.room then
+                auto.room=true
+                if not auto.replied then
+                        if auto.probe then timeout() else begin() end
+                        -- A legacy server never replies to DDMap.Auto.
+                        if not auto.replied and auto.probe then
+                                local probe=auto.probe
+                                tempTimer(2,function()
+                                        if DD_GUI.MapPilot==pilot and auto.probe==probe and not auto.replied then
+                                                legacy()
+                                        end
+                                end)
+                        end
+                end
+        end
+end)
+if not disposable and gmcp and gmcp.Room and gmcp.Room.Info and getConnectionInfo then
+        local _,_,connected=getConnectionInfo()
+        if connected then
+                auto.room=true
+                tempTimer(0,function() if DD_GUI.MapPilot==pilot then begin() end end)
+        end
+end

@@ -437,7 +437,7 @@ function DD_GUI.resume_room_view()
         if DD_GUI.room_withheld then
                 DD_GUI.room_withheld = false
                 if DD_GUI.Mapper and DD_GUI.Mapper.show and not DD_GUI.map_on_hold and
-                   (not DD_GUI.map_trial or (DD_GUI.MapSession and DD_GUI.MapSession.active)) then
+                   (not DD_GUI.map_trial or (DD_GUI.MapSession and DD_GUI.MapSession.active and DD_GUI.MapSession.located and DD_GUI.mapper_loaded)) then
                         DD_GUI.Mapper:show()
                         if DD_GUI.RoomFade then DD_GUI.RoomFade:reveal("map") end
                 end

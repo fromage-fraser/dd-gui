@@ -1,5 +1,6 @@
 target = matches[2]
 map = map or {}
+if DD_GUI.MapPilot and DD_GUI.MapPilot.control and DD_GUI.MapPilot.control(target) then return end
 
 if target=="pilot" or target:match("^pilot ") then
   DD_GUI.MapPilot.command(target:match("^pilot (.+)$") or "status")
@@ -25,8 +26,10 @@ if DD_GUI and DD_GUI.map_trial then
   if not session then return end
   if session.command and session.command(target) then return end
   if target == "retry" then session.retry() return end
-  local recovery = target:match("^recover (%d%d%d%d%d%d%d%d)$")
-  if recovery then session.retry(recovery) return end
+  if target:match("^recover") or target:match("^restore") then
+    echo("Use ddmap backups, ddmap restore 00000003 or ddmap recover 00000003.\n")
+    return
+  end
   if target == "off" then session.disable()
     if DD_GUI.MapPilot then DD_GUI.MapPilot.command("off") end
   elseif target == "on" then session.enable()

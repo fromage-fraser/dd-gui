@@ -125,18 +125,42 @@ Use an empty disposable Mudlet profile with the updated script loaded. Run `lua 
 
 *Recovery.* If loading or backing up fails, automatic map saving pauses for that session. Close Mudlet and keep a copy of the current file. To restore the backup, copy it to `dragons_domain_mapper.dat` in that profile before restarting. The restored map will be checked again at startup.
 
+=== Opening a character map automatically
+
+Use `ddmap status` to check the local view. `ddmap off` stops travel and saves a preference with the completed character slot in this profile. It leaves exploration recording alone. Before identification it lasts for this login. `ddmap on` requests a new handshake. An open map clears the off marker only after the slot loads successfully. A second world or character gets its own choice.
+
+DD4 defaults to delivery off. The old `pilot` setting still needs manual confirmation. `auto` allows automatic startup for the saved IDs on the roster. `general` needs both a staff policy change and `DD4_MAP_ALLOW_GENERAL=1` on the server. A restart without that flag leaves an existing general policy inactive. `DD4_MAP_DELIVERY_OFF` still wins. The original DDMAP1 and DDMAP2 policies keep their meaning. DDMAP3 records the two new settings. Before reverting to older software, switch delivery to off and verify the DDMAP2 file.
+
+. A normal profile covers the map at startup. The GUI sends `Core.Supports.Add ["DDMap.Auto 1"]` and a fresh `DDMap.Auto "watch:…"` for this connection. The server reports a wait if the player hasn't saved yet. A regular successful save can start the offer without movement. Level 1 characters can't save yet.
+. DD4 sends a 30-second offer scoped to this connection and saved identity. The GUI checks its local choice, adds DDMap, Pilot, Access and Delta, then returns the ticket with `DDMap.Auto "accept:…"`. A manual offer still requires the player. Older servers that never answer can use the shared mapper only in a profile that has never switched.
+. A matching started reply enables the receiver. Ready has to match the ticket and world, and the permanent character ID for ordinary play. A complete access list and a visible Room.Info with the same map session must arrive before travel. MAPTEST and Show All stay temporary. A reset, withdrawal or disconnect stops travel.
+. On first switch the GUI verifies the original shared file in `original.dat` when one exists, and saves unsaved resident work separately. It starts with Mud School and server discoveries. Old shortcuts, notes and Avoid settings stay outside the new drawing. Keep the profile folder when reinstalling. A converted, ambiguous or unreadable folder stays protected even when DD4 is unavailable.
+. An interrupted transfer gets one repair. Use `ddmap refresh` for a fresh access list or drawing. If a checkpoint fails, leave Mudlet open, fix storage and use `ddmap retry`. If opening fails, check `ddmap backups` before choosing a restore or a confirmed rollback. For server totals use `mapcontrol stats`. A server start counts an accepted ticket. Only the client can verify the drawing appeared.
+
 === Joining the limited map pilot
 
-An ordinary installation keeps using the local mapper. Use a separate profile for the pilot. The server must have a saved character ID, a staff grant for that ID and pilot delivery enabled. The player chooses whether to open a character map each login.
+Use a separate profile for the manual pilot. The server must have a saved character ID, a staff grant for that ID and pilot delivery enabled. The player chooses whether to open a character map each login.
 
 * `ddmap pilot status` asks DD4 for eligibility. It never opens a map.
 * `ddmap pilot on` asks for an offer. Read the warning. The starter and places DD4 remembers replace the working map. Old local notes, routes and Avoid choices stay outside the new map.
 * `ddmap pilot confirm` accepts the current offer within 55 seconds. A disconnect cancels it. If it expires, ask again.
 * `ddmap pilot off` cancels a pending offer or stops travel, checkpoints the active character map and unsubscribes. Recording is independent. Converted profiles stay paused until another approved login. If saving fails, keep Mudlet open, fix the storage problem and use `ddmap retry`.
 
-link:../src/scripts/DD/MapSession.lua[MapSession.lua] handles both the command and the DDMap.Pilot events. The GUI advertises `DDMap.Pilot 1` separately. Only after confirmation does it subscribe to DDMap and Delta and return the one-use token. DD4 checks the same connection and saved character again. The GUI checks the offered world and character against the first permanent Ready. A preview or MAPTEST slot is temporary. A status response, unsolicited Ready, failed request or package update cannot start conversion.
+link:../src/scripts/DD/MapSession.lua[MapSession.lua] handles both the command and the DDMap.Pilot events. The GUI advertises `DDMap.Pilot 1` and `DDMap.Access 1` during the offer. Only after confirmation does it subscribe to DDMap and Delta and return the one-use token. DD4 checks the same connection and saved character again. The GUI checks the offered world and character against the first permanent Ready. A preview or MAPTEST slot is temporary. A status response, unsolicited Ready, failed request or package update cannot start conversion.
 
-Each pilot Ready includes an integer `withdrawn` mask. Bits 0 through 4 refer to school, midgaard, gloomy, lemmings and abyss in that order. A set bit withdraws the area, including when the character was offline for the change. link:../src/scripts/DD/MapDrawing.lua[MapDrawing.lua] reconciles it before travel can start. A refresh stops the route and closes the old view. A missing page has no such meaning. The bundled school remains installed, but automatic travel through it stops while its bit is set. Restoring a drawing requires a new snapshot. Notes and Avoid return for the same room generation.
+==== Checking access when an area opens or closes
+
+A new server and GUI negotiate `DDMap.Access 1` independently of `DDMap 1` and `DDMap.Delta 1`. A Ready with `access=1` and `withdrawn=32` selects it. The value 32 sits outside the original mask. Check both fields because Mudlet can retain fields from the preceding GMCP table. Treat this as a new session, even when the character and room stay the same.
+
+. Wait for a complete `kind="access"` transfer. It uses the existing Begin, Page, End and Ack packets, with an empty area, layout `"0"` and the usual session, transfer ID and checksum. A local row looks like `["l","haon","0"]`. A managed row looks like `["m","haon","1"]`. The final field is a decimal string.
+. Keep the mapper covered and automatic walks stopped while checking the list. DD4 supplies the public school if enabled, permitted drawings and observed local areas. A new observation can trigger another list. Hold the latest visible Room.Info until its permission arrives. A new walk still goes straight to the game.
+. Only a verified access list can remove permission by omission. A regular `ddmap list` supplies request handles. A missing page, timeout or empty directory cannot withdraw a drawing. `DDMap.Retry` pauses a drawing while DD4 tries a full replacement. Keep its last verified copy. A damaged access transfer gets one repair attempt. Turn the pilot on again if DD4 stops the session.
+. Check both ends of every step, including edited links and portals. Require a filtered snapshot at the approved revision before using a managed layer. The bundled school stays installed when withdrawn. Its automatic paths and portals close. A refresh stops the current walk. Once the affected drawings return the player can choose another route. For a remote drawing use `ddmap list` followed by `ddmap get <key>`.
+. link:../src/scripts/DD/MapDrawing.lua[MapDrawing.lua] retains the previous drawing privately and restores personal notes, positions, symbols and Avoid only for matching room generations. The accepted permissions and handles belong to this session. A saved map that has used a managed area beyond the original five pauses on a server that cannot confirm access.
+
+Older servers use `withdrawn` values 0 through 31. Bits 0 through 4 correspond to school, midgaard, gloomy, lemmings and abyss. Older GUIs can still use that exchange while the server manages only those areas. Once a sixth area has been published, DD4 declines an older GUI even if that area has since been withdrawn. Ordinary text play remains available.
+
+For the access tests, pass the source root ending in a slash and `"access"` as the two arguments to `tests/map-pilot.lua` in its own empty portable profile. This also runs link:../tests/map-access.lua[map-access.lua]. It checks incomplete and stale transfers, saved edits, withdrawal while offline, room reuse and downgrade.
 
 Run link:../tests/map-pilot.lua[map-pilot.lua] in an empty disposable test profile with the source root ending in a slash. It checks ordinary-profile consent, cancellation, character identity, withdrawal, personal edits and a failed save. Use the older tests below for the storage and transport layers.
 
@@ -150,15 +174,37 @@ link:../src/scripts/DD/MapSession.lua[MapSession.lua] hides the mapper while it 
 
 Keep the server's world identity stable when moving the MUD. If you already set `DD4_MAP_INSTANCE`, carry that same value over. If you relied on the default, set it on the destination to the original `hostname:port:working-directory` string before starting DD4. Keep the same world ID. Test copies need a distinct instance, even if they have copies of the same characters.
 
-link:../src/scripts/DD/MapStorage.lua[MapStorage.lua] keeps short paths under the profile. To back up a character, copy the whole `DD4Maps` folder. The files beside the numbered directories matter too.
+link:../src/scripts/DD/MapStorage.lua[MapStorage.lua] keeps short paths under the profile. To back up a character, copy the whole `DD4Maps` or `.dm` folder. The files beside the numbered directories matter too.
 
 * A profile lock protects slot allocation. The slot has its own writer lock. `v2/00000001.start` holds both full owner tokens while setup is in progress. The number is local to this profile. Never use it to match characters across machines.
-* Before changing maps we try the longest update filename, including the rename and readback. The new path adds 45 characters. On Windows with Mudlet 5.1.2 a 214-character ASCII profile path worked here. A 215-character path failed. Test the actual path because native saves and Lua file operations have different limits. Check the profile location, permissions, free space and character encoding if setup pauses.
+* Before changing maps we test an update write, rename and readback. Native and Lua paths can behave differently. See Windows profile paths below.
 * `unsaved/` holds verified copies of unassigned resident work. A failed switch can restore its own copy. These backups never feed rooms into a character map. A previous character trial under `v1/` is different. Validate its owner, replay sealed updates and create a new checkpoint without changing the previous saves.
 * Each numbered checkpoint has `native.dat`, `personal.json`, `areas.json` and `manifest.json`. The first checkpoint must reopen by name in Mudlet and pass the identity, generation, starter tag and room count checks. Publishing moves the pending checksum to a sibling file such as `00000001.ok`. The owner record then changes from `.start` to `.done`. A restart between those two renames reopens the same checkpoint. Changing a drawing or package version doesn't reset anything.
 * Check the active owner, generation and in-memory tag before applying a drawing, saving or sending movement. A different native map stops the walk, even halfway through opening a door. If the trial launcher is absent, a profile with a v2 folder pauses mapping instead of writing to the shared file. Ordinary profiles still run the local mapper.
 
-If saving fails, leave Mudlet open, correct the problem and use `ddmap retry`. The mapper holds the outgoing work and writer lock until it can save. A missing or damaged completed map pauses the switch. Restore the folder from backup if necessary. After taking a copy you can use `ddmap recover 00000003` to choose a verified checkpoint for the current owner. That choice skips later local changes and asks DD4 for a refresh. The server can supply recorded discoveries again. Personal edits belong to the local installation. Keep earlier checkpoints and recovery copies during the trial.
+==== Recovering character maps
+
+If saving fails, leave Mudlet open, fix the problem and run `ddmap retry`. DD-GUI holds the resident map and the writer lock while there’s work to save. Never remove the owner record to force a new slot.
+
+* `ddmap backups` lists this character’s saves and checks the files and update links. Native verification happens on opening. It can take longer on a profile with a lot of history.
+* If a saved map won't open, `ddmap restore 00000003` starts with that save, applies the linked changes and restores saved room notes, weights, locks and Avoid settings where the room and generation still match. Use a number from your own list. If the latest companion file or the chain is damaged, catch-up stops.
+* `ddmap recover 00000003` offers an exact rollback. Read the warning and use `ddmap recover 00000003 confirm` in the same paused session to proceed. This skips subsequent local changes. Both recovery methods start a fresh save and protect the previous history in place. Earlier histories remain available for exact recovery. The server can supply recorded discoveries again. It can’t recreate unsaved work, arbitrary artwork or locally drawn rooms.
+
+The two recovery commands need a paused permanent map and no outgoing save in memory. After recovery DD-GUI requests a fresh map session on an access-controlled server. The mapper waits behind the cover until the current access list arrives. An expanded map leaves a persistent access marker. Never use an older server to bypass it.
+
+==== Saves and retirement
+
+The idle save takes place after a quiet minute. The first change also sets a five-minute deadline. After 100 committed updates the next safe break is due immediately. The callback waits while a route, door step or redraw is in progress. Disconnect, character switches and destructive redraws still have their own safety saves.
+
+Each slot and its `u/` folder have separate `head` records. A record names the intended save, the previous committed number and the receipt checksum. We verify the new record before moving the pending receipt. If publication failed, the pending file shows that the number was reserved. Never reuse it. Missing final data without that evidence pauses loading. The previous index remains in `head.old`. Existing maps gain this protection on their next write. No index can detect an earlier loss that left no evidence.
+
+On a clean activation the test client checks the three latest full saves, including room counts, native ownership and the chain from the oldest. Only then can it retire superseded files. It keeps the newest journal record even when all three saves include it, so the previous GUI can allocate the next number. Old saves without room counts need three verified replacements first. Unknown files, interrupted saves and protected histories stay put. The `retire` file records the exact contents of a single operation. A restart completes it before scanning. Normally the GUI processes one entry per timer callback, away from routes. Large histories can take several logins. Leave enough disk space for a fresh save.
+
+*Local rehearsal only.* Automatic retirement requires `DD4_MAP_TEST_HOME` to match the test profile. Never set this on a player profile. Keep the gate until the release review. Run link:../tests/map-retention.lua[map-retention.lua] and link:../tests/map-recovery.lua[map-recovery.lua] separately in fresh disposable profiles beginning with `DD4-G01-P05`. Supply the checkout with a trailing slash and a `trace` logging function. The first exercises 2,005 drawing updates and interrupted retirement. The second exercises timers and commands. link:../tests/map-history-test.lua[map-history-test.lua] uses Lua 5.1 with LuaFileSystem and lua-cjson on Linux. Pass the current checkout, a new test directory matching `DD4_MAP_TEST_HOME` and the preceding checkout. That test substitutes the native map interface.
+
+==== Windows profile paths
+
+A long new Windows profile can use `.dm` in place of `DD4Maps`. Keep the whole folder, including its marker and `unsaved/`. An existing map stays in its original location. Never combine two folders by hand. If the Lua file library can’t read the profile’s name, a short ASCII directory alias pointing to that exact profile can help. Set `DD4_MAP_SHORT_HOME` for that Mudlet process only. DD-GUI checks that a native test save made through the real profile is readable through the alias. An unrelated folder won’t work. If the probe fails, leave the old map in place, check permissions, disk space and path length and retry. Keep the alias available across restarts. Use the same GUI to recover a compact folder.
 
 Run link:../tests/map-switch.lua[map-switch.lua] and link:../tests/map-interrupt.lua[map-interrupt.lua] in separate fresh trial profiles with the same launcher and checkout argument as the session test below. The first covers unsupported greetings, unexpected map loads, interrupted movement, missing records and recovery. The second injects a failure at each storage step and retries. Both use synthetic maps.
 
@@ -169,7 +215,7 @@ To run link:../tests/map-session.lua[the native test], use an empty trial profil
 assert(loadfile("C:/Games/dd-gui/tests/map-session.lua"))("C:/Games/dd-gui/")
 ----
 
-Fighting stops an automatic walk, including a pending unlock or open. A manual direction and other combat commands remain available. To test both Miden'nir destinations, run `python3 server/tests/routes.py PILOTS FULL --capture DIR` after building DD4 on Linux. In fresh trial profiles, run `lua echo(assert(loadfile("C:/Games/dd-gui/tests/map-routes.lua"))("C:/Games/dd-gui/","C:/path/to/DIR","pilots","staff"))`. Repeat with `mortal`. Then repeat both roles with `full`. With all 155 drawings installed, P03 withholds the unapproved Miden'nir drawing. The full test checks that this crossing cannot start an automatic walk. Use a short path for portable profiles on Windows. The profile, world and character directories plus each checkpoint filename must fit Mudlet's file path limit.
+Fighting stops an automatic walk, including a pending unlock or open. A manual direction and other combat commands remain available. To test both Miden'nir destinations, run `python3 server/tests/routes.py PILOTS FULL --capture DIR` after building DD4 on Linux. In fresh trial profiles, run `lua echo(assert(loadfile("C:/Games/dd-gui/tests/map-routes.lua"))("C:/Games/dd-gui/","C:/path/to/DIR","pilots","staff"))`. Repeat with `mortal`. Then repeat both roles with `full`. With all 155 drawings present, Miden'nir still maps locally until staff publish it. Both tests check that a learned crossing works. The earlier P03 captures still check the old withdrawal path. Use a short path for portable profiles on Windows. The profile, world and character directories plus each checkpoint filename must fit Mudlet's file path limit.
 
 === Trying the immortal preview
 
@@ -186,7 +232,7 @@ Run link:../tests/map-compat.lua[the compatibility test] in a fresh disposable t
 
 === Testing map updates in the same trial
 
-The trial advertises `DDMap 1` and `DDMap.Delta 1` together. The server starts with the current area. Use `ddmap list` to request the available drawings, then `ddmap get lemmings` to fetch one by key. The list contains short-lived handles. Leaving a drawing off the list never deletes it. Keep the normal Room subscription enabled.
+The trial advertises `DDMap 1` and `DDMap.Delta 1` together. After any access exchange the server starts with the current area. Use `ddmap list` to request the available drawings, then `ddmap get lemmings` to fetch one by key. The list contains short-lived handles. Leaving a drawing off the list never deletes it. Keep the normal Room subscription enabled.
 
 Only `Room.Info` tells us where the player is. A managed arrival waits for a matching area key, vnum and generation. A local arrival also records the area key and generation. This lets the drawing recognise the other end of a learned direction even without a drawing there. When a matching drawing arrives, keep personal edits and use the published positions for unedited rooms. An excluded arrival creates no saved room. If an older server omits the hint, leave any existing managed or unidentified room alone. Losing sight cancels the receiver and any queued redraw as soon as the fade starts.
 
@@ -200,7 +246,7 @@ Numbers are assigned on each floor from known rooms. Later discoveries fill gaps
 
 Move a managed room to pin it. If it occupies another room's official cell, the other room can use a free cell on the same floor. Use `ddmap follow` in your current room or *Follow official position* on selected rooms to release pins. Refreshing keeps your pins. The destructive area reset is disabled for drawings and the starter. A personal name, symbol, colour or travel weight stays yours on later visits. Use `ddmap info` to compare names. Free labels and hand-drawn lines stay where you put them. Use `ddmap conflicts` to find custom rooms with matching numbers. Leave them for manual review.
 
-Permanent characters keep sealed area records under the slot's `u/` directory. Each record names the previous committed update. A gap or a missing committed file pauses replay. A leftover `pending` file is unfinished work and can safely be skipped. DD4's network acknowledgements and directory handles expire with the session. A destructive replacement first saves a complete native copy, including commands and artwork that Mudlet may remove with a room. A different generation starts without the old personal edits. A stationary minute gives the mapper an opportunity to checkpoint after edits. Disconnecting also saves the map. Keep the owner records with the numbered folders when investigating a failure.
+Permanent characters keep sealed area records under the slot's `u/` directory. Each record names the previous committed update. A gap or a missing committed file pauses replay. A leftover `pending` file is unfinished work and can safely be skipped. DD4's network acknowledgements and directory handles expire with the session. A destructive replacement first saves a complete native copy, including commands and artwork that Mudlet may remove with a room. A different generation starts without the old personal edits. The save timer also covers long stretches of movement. Disconnecting also saves the map. Keep the owner records with the numbered folders when investigating a failure.
 
 For link:../tests/map-updates.lua[the native update tests], use DD4's `server/tests/map_sync.py` with the five pilots and its `--capture` option. Put `pilots.txt`, `updates.txt` and `oracle.txt` in the capture directory. Start a new, empty disposable trial profile with the same safeguards as above. Run the first call, stop the test process without invoking a disconnect save, reopen the same profile and repeat that call. Run the second call in another fresh test profile. Both calls replace the test process's network functions.
 
@@ -328,7 +374,7 @@ Use `getMudletHomeDir()` to find the *active profile*, not the Mudlet installati
 | `gcc` |Check the media manifest; display Files for new transfers or report that the cache is up to date.
 | `layoutgui`, `layoutgui on`, `layoutgui off` |Toggle or choose layout editing. Leaving edit mode saves the layout.
 | `resetgui` |Restore default geometry. Does not reset the map.
-| `ddmap on`, `ddmap off` |Enable or disable the DD_GUI mapper.
+| `ddmap status`, `ddmap on`, `ddmap off` |Check progress, ask for a fresh session or save and stop the map for this character.
 | `ddmap info`, `ddmap room`, `ddmap audit` |Show the current room's persisted metadata, or audit the map for overlaps, unnamed rooms and dangling exits without changing it.
 | `ddmap stop` |Stop a walk or a pending door sequence.
 | `ddmap fit`, `ddmap safe`, `ddmap fast` |Refit the current area or choose a speedwalk preference. DD4 still confirms each step.

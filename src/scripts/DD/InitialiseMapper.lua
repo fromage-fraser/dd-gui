@@ -7,6 +7,7 @@ function dd_mapper_save_path()
                 if s and s.guard() then return s.slot.file end
                 return nil
         end
+        if not DD_GUI.shared_map_allowed() then return nil end
         return (getMudletHomeDir():gsub("\\", "/")) .. "/dragons_domain_mapper.dat"
 end
 
@@ -78,7 +79,9 @@ function save_dd_mapper()
                 if not s.guard() then return false end
         end
         if DD_GUI.mapper_load_error or DD_GUI.mapper_load_in_progress then return false end
-        local saved, error_message = saveMap(dd_mapper_save_path())
+        local path=dd_mapper_save_path()
+        if not path then return false end
+        local saved, error_message = saveMap(path)
         if not saved then
                 cecho(string.format("<red>Unable to save Dragons Domain map: %s<reset>\n", error_message or "unknown error"))
         end
@@ -164,13 +167,13 @@ end
 function initialise_mapper()
         if DD_GUI.map_on_hold then
                 if DD_GUI.Mapper then DD_GUI.Mapper:hide() end
-                cecho("<yellow>This profile has character maps. Use ddmap pilot on to start a new session.<reset>\n")
+                DD_GUI.mapper_loaded=false
                 return false
         end
         if DD_GUI.map_trial and not (DD_GUI.MapSession and DD_GUI.MapSession.legacy) then
                 return DD_GUI.MapSession and DD_GUI.MapSession.bootstrap()
         end
-        if DD_GUI.mapper_load_in_progress then return false end
+        if not DD_GUI.shared_map_allowed() or DD_GUI.mapper_load_in_progress then return false end
         if DD_GUI.school_load_attempted then return DD_GUI.mapper_loaded == true end
         DD_GUI.school_load_attempted = true
         DD_GUI.mapper_load_in_progress = true

@@ -9,7 +9,7 @@ mudlet.mapper_script = true
 
 -- Mudlet builds without getPackageInfo() still need a reliable way to show
 -- the installed GUI version and decide whether bootstrap() may be reused.
-DD_GUI.package_version = "0.0.169"
+DD_GUI.package_version = "0.0.170"
 
 local profile_path = string.gsub(tostring(getMudletHomeDir() or ""), "\\", "/")
 -- Both the launcher and the disposable profile must opt in. Never infer
@@ -19,10 +19,26 @@ DD_GUI.map_trial = profile_path:match("/profiles/DD4%-G01%-[%w_-]+$") ~= nil and
 local package_path = profile_path .. "/DD_GUI"
 local content_path = profile_path .. "/DD_GUI_Content"
 local lfs = require "lfs"
--- A converted profile opened outside its trial must not go back to
--- writing the shared file. Only the two explicit checks above opt it in.
-DD_GUI.map_on_hold = not DD_GUI.map_trial and
-        lfs.symlinkattributes(profile_path .. "/DD4Maps/v2", "mode") ~= nil
+-- This check also runs before MapStorage is loaded. A missing drive, an
+-- alias we haven't verified or an earlier character map must stay covered.
+function DD_GUI.shared_map_allowed()
+        if DD_GUI.map_on_hold or (DD_GUI.map_trial and not (DD_GUI.MapSession and DD_GUI.MapSession.legacy)) then return false end
+        local ok,allowed=pcall(function()
+                local alias=os.getenv("DD4_MAP_SHORT_HOME")
+                if alias and alias~="" then return false end
+                if lfs.attributes(profile_path,"mode")~="directory" then return false end
+                for name in lfs.dir(profile_path) do
+                        if name:lower()=="dd4maps" or name:lower()==".dm" then return false end
+                end
+                local owner=getMapUserData and getMapUserData("dd_gui.map_owner")
+                return not owner or owner==""
+        end)
+        return ok and allowed
+end
+DD_GUI.map_on_hold=false
+-- Hold even a fresh profile until its first server response. Otherwise
+-- loading the starter can write a shared map while we're still logging in.
+DD_GUI.map_on_hold=not DD_GUI.map_trial
 
 -- Return nil when Mudlet cannot answer the package query. In that case the
 -- removal attempt is still made, because leaving the package installed is the
@@ -96,7 +112,7 @@ local function quarantine_legacy_mapper_file(legacy_path)
 end
 
 function DD_GUI.quarantine_legacy_mapper_autosave()
-        if DD_GUI.map_trial or DD_GUI.map_on_hold then return false end
+        if not DD_GUI.shared_map_allowed() then return false end
         local moved = quarantine_legacy_mapper_file(
                 profile_path .. "/map/autosave.dat"
         )
@@ -310,7 +326,7 @@ function DD_GUI.migrate_legacy_content()
                 "maps",
                 "mobs",
         }) do
-                if directory ~= "maps" or not (DD_GUI.map_trial or DD_GUI.map_on_hold) then
+                if directory ~= "maps" or DD_GUI.shared_map_allowed() then
                         copy_tree(
                                 package_path .. "/" .. directory,
                                 content_path .. "/" .. directory
