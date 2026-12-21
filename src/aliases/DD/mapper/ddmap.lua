@@ -2,6 +2,19 @@ target = matches[2]
 map = map or {}
 if DD_GUI.MapPilot and DD_GUI.MapPilot.control and DD_GUI.MapPilot.control(target) then return end
 
+if target == "go" or target:match("^go%s") then
+  local room = tonumber(target:match("^go%s+(%d+)%s*$") or "")
+  if not room or room < 1 or room > 2147483647 then
+    echo("Use ddmap go <room number>. For example, ddmap go 3713.\n")
+  elseif not DD_GUI or not DD_GUI.travel or not DD_GUI.mapper_loaded or
+         DD_GUI.map_on_hold or DD_GUI.room_withheld or type(map.speedwalk) ~= "function" then
+    echo("Your map isn't ready for travel. Try ddmap status.\n")
+  else
+    map.speedwalk(room)
+  end
+  return
+end
+
 if target=="pilot" or target:match("^pilot ") then
   DD_GUI.MapPilot.command(target:match("^pilot (.+)$") or "status")
   return

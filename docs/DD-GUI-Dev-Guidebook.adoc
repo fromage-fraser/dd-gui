@@ -303,6 +303,8 @@ Use Mudlet's proposed path when it passes validation. If it uses an unsupported 
 
 Validate every step before departure and check again when you need it. In the trial, `MapDrawing.lua` checks the confirmed generations on both sides of a crossing. The bundled school has its own list of permitted links. Live sight applies to the room you're in. Stop if the route changes while walking. Moving a label alone is fine.
 
+Type `ddmap go 3713` in Sanctuary in Mud School. You should walk north to 3712 and east to 3713. Try `ddmap go 3721` to return. The link:../src/aliases/DD/mapper/ddmap.lua[ddmap alias] accepts one positive decimal room number and calls `map.speedwalk` in link:../src/scripts/DD/GMCPMapper.lua[GMCPMapper.lua]. It works in a fresh profile without a `lua` alias. The command, double-click and *Route to selected room* all use `MapTravel`. They need a known route and respect Avoid, doors and visibility. Invalid input shows the syntax and leaves a walk in progress alone.
+
 Use `ddmap stop` to interrupt travel. A manual direction or door command also takes over. `sysDataSendRequest` lets the controller recognise typed commands and aliases without keeping a command log. Look, scan, equipment and conversation can continue. Losing sight, disconnecting, changing owner or unloading the package cancels pending actions. `ddmap cancel` still cancels an area reset.
 
 Older servers without filtered room data can still use text, native doors and `exits`. A scalar there is a destination vnum. The link:../src/triggers/DD/Mapping[Mapping triggers] recognise `(closed)` and `[locked]`. Fast mode can send the full route on these servers. DD4 always waits for confirmation.
@@ -376,6 +378,7 @@ Use `getMudletHomeDir()` to find the *active profile*, not the Mudlet installati
 | `resetgui` |Restore default geometry. Does not reset the map.
 | `ddmap status`, `ddmap on`, `ddmap off` |Check progress, ask for a fresh session or save and stop the map for this character.
 | `ddmap info`, `ddmap room`, `ddmap audit` |Show the current room's persisted metadata, or audit the map for overlaps, unnamed rooms and dangling exits without changing it.
+| `ddmap go <number>` |Walk a known route to a room by number. Try `ddmap go 3713` in Mud School.
 | `ddmap stop` |Stop a walk or a pending door sequence.
 | `ddmap fit`, `ddmap safe`, `ddmap fast` |Refit the current area or choose a speedwalk preference. DD4 still confirms each step.
 | `ddmap reset`, `ddmap cancel` |Confirm or cancel an already requested area reset. These are not layout commands.

@@ -8,6 +8,8 @@ DD_GUI is the [Mudlet](https://www.mudlet.org/) interface for [Dragons Domain](h
 
 Create a Mudlet profile and connect to **`dragons-domain.org` on port `8888`**. The GUI normally installs on connection; artwork and sounds download in the background after login. Type `ddguiversion` at the Mudlet prompt to check the installed version.
 
+To try speedwalking, enter `ddmap go 3713` from Sanctuary in Mud School. You should walk north and then east. Use `ddmap go 3721` to return or `ddmap stop` to interrupt a walk. Type `help gui` in the game for more commands.
+
 If automatic installation isn't available, enter this at the same prompt:
 
 ```lua

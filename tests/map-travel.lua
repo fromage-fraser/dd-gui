@@ -121,6 +121,38 @@ local function option(name)
  dofile(source.."src/aliases/DD/mapper/ddmap.lua")
 end
 
+-- A typed destination follows the same door sequence as a map click.
+begin()
+event("Char","Worth",{level=2})
+locked()
+option("go  3723 ")
+expect("unlock north",true)
+for _,bad in ipairs({"go","go  ","go 0","go -1","go 1.5","go 1e2","go 0x10",
+                      "go 2147483648","go 3723 south","go 3723;quit"}) do
+ option(bad)
+ expect("unlock north",true)
+end
+door("closed")
+expect("unlock north,open north",true)
+door("open")
+expect("unlock north,open north,north",true)
+show(3723,{s=way(3722)},walk(3722,"n"))
+expect("unlock north,open north,north",false)
+option("go 3723")
+option("go 999999")
+expect("unlock north,open north,north",false)
+begin()
+locked()
+setRoomUserData(3723,"dd_gui.avoid","1")
+option("go 3723")
+expect("",false)
+setRoomUserData(3723,"dd_gui.avoid","")
+option("go 3723")
+expect("unlock north",true)
+option("stop")
+door("open")
+expect("unlock north",false)
+
 -- Staff can pass through a closed or locked exit without changing it.
 -- The next step must still wait for the matching arrival.
 for _,level in ipairs({101,"106"}) do
@@ -153,6 +185,8 @@ event("Char","Vitals",{position="6"})
 door("closed")
 expect("unlock north",false)
 assert(not map.speedwalk(3724))
+option("go 3724")
+expect("unlock north",false)
 event("Char","Vitals",{position="8"})
 commands={}
 
