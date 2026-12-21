@@ -82,7 +82,7 @@ if withheld then
  assert(#commands==0)
  if role=="mortal" then return "PASS no route into a withheld drawing" end
 else
- if full then replay(prefix..role.."-far") end
+ if full and rows[#rows].map and rows[#rows].map.mode=="managed" then replay(prefix..role.."-far") end
  for _,r in ipairs(first) do show(r) end
  assert(s.view:canWalk(3030,"s",3504) and s.view:canWalk(3504,"n",3030))
  for _,goal in ipairs({3504,3505}) do

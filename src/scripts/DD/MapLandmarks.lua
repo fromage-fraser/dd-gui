@@ -90,7 +90,7 @@ function pins.entries(n)
   local session = DD_GUI.MapSession
   local view = DD_GUI.map_trial and session and session.view
   if not n or not roomExists(n) or DD_GUI.map_on_hold or DD_GUI.room_withheld or
-     (DD_GUI.map_trial and (not view or not session.active or view.waiting)) then return {} end
+     (DD_GUI.map_trial and (not view or not session.active or not session.located or not DD_GUI.mapper_loaded or view.waiting)) then return {} end
   local area,z = getRoomArea(n),select(3,getRoomCoordinates(n))
   local list = {}
   local function add(pin)

@@ -285,7 +285,26 @@ function drawing.new(slot,session,recovery)
       getRoomUserData(n,tag.."local")=="1"
   end
 
+  local original = {school=true,midgaard=true,gloomy=true,lemmings=true,abyss=true}
+  local function endpoint(n)
+    if not view.requiresAccess then return true end
+    if view.holdAccess or not view.allowed then return false end
+    if starter(n) then return view.allowed.school~=nil and not view.paused.school end
+    local k = view.ids[n] or owner(n)
+    local row = view.allowed[k or getRoomUserData(n,tag.."source")]
+    if not row or view.paused[row[2]] then return false end
+    if k then return row[1]=="m" and confirmed[k] and layers[k] and layers[k].layout==row[3] end
+    return row[1]=="l" and localRoom(n)
+  end
+  function view:accepts(hint)
+    if not self.requiresAccess then return true end
+    if self.holdAccess or not self.allowed or type(hint)~="table" then return false end
+    local row = self.allowed[hint.area]
+    return row and not self.paused[hint.area] and
+      ((hint.mode=="managed" and row[1]=="m") or (hint.mode=="local" and row[1]=="l"))
+  end
   local function usable(k,n,gen)
+    if view.requiresAccess and not endpoint(n) then return false end
     if localRoom(n) and not layers[k] then
       return getRoomUserData(n,tag.."source")==k and tonumber(getRoomUserData(n,tag.."version"))==gen
     end
@@ -294,7 +313,7 @@ function drawing.new(slot,session,recovery)
   end
 
   function view:canWalk(n,d,to)
-    if self.busy or self.waiting then return false end
+    if self.busy or self.waiting or not endpoint(n) or not endpoint(to) then return false end
     if self.withdrawn then
       local function stopped(id)
         if starter(id) then return self.withdrawn.school end
@@ -399,6 +418,10 @@ function drawing.new(slot,session,recovery)
 
   function view:pause(k)
     if k=="" then return end
+    if self.requiresAccess then
+      self.paused[k] = true
+      if self.hint and self.hint.area==k then session.cover() end
+    end
     confirmed[k] = nil
     if session.stopWalk then session.stopWalk(k) end
     if type(self.hint)=="table" and self.hint.area==k then self.waiting = true end
@@ -601,8 +624,67 @@ function drawing.new(slot,session,recovery)
     end
   end
 
-  -- Only Ready can withdraw a cached area across a reconnect. Never
-  -- interpret a missing page or an incomplete directory as a withdrawal.
+  function view:hold()
+    self.holdAccess = true
+    self.paused = self.paused or {}
+    if DD_GUI.travel then DD_GUI.travel:stop() end
+    session.cover()
+  end
+
+  -- A complete access receipt is the only list that can retire a drawing.
+  -- We can reuse personal settings on the same generation after a new Get.
+  function view:permissions(rows)
+    assert(self.requiresAccess and self.holdAccess)
+    local cache = slot.areas
+    cache.retained = cache.retained or {}
+    for k,row in pairs(rows) do
+      if row[1]=="m" and not original[k] then store.requireAccess(slot) end
+    end
+    for k,c in pairs(layers) do
+      local row = rows[k]
+      if not row or row[1]~="m" or c.layout~=row[3] then
+        if next(c.rooms) then cache.retained[k] = cache.drawings[k] end
+        self:withdraw(k)
+      end
+    end
+    -- Only rooms this mapper created and tagged belong to it. A first
+    -- publication can replace a previously local area while we are offline.
+    local edits = cache.localEdits or {}
+    local removing = {}
+    for id,edit in pairs(edits) do
+      local n = tonumber(id)
+      if n and localRoom(n) then
+        local k = getRoomUserData(n,tag.."source")
+        local row = rows[k]
+        if k and k~="" and (not row or row[1]~="l") then
+          local gen = tonumber(getRoomUserData(n,tag.."version"))
+          if gen then
+            local saved = copy(edit)
+            capture(n,saved)
+            saved.generation,saved.withdrawn = gen,true
+            saved.notes[tag.."local"] = nil
+            slot.personal[k] = slot.personal[k] or {}
+            slot.personal[k][id] = saved
+            if not original[k] then store.requireAccess(slot) end
+            removing[id] = n
+          end
+        end
+      end
+    end
+    -- Save both the native rooms and their annotations before detaching
+    -- any local room. A failed checkpoint leaves the native map intact.
+    if next(removing) and slot.path then store.save(slot) end
+    for id,n in pairs(removing) do
+      assert(deleteRoom(n))
+      edits[id] = nil
+    end
+    self.allowed,self.holdAccess = rows,false
+    crossings({})
+    if slot.path then session.checkpoint() end
+    session.resumeMap()
+  end
+
+  -- The original five positions are only used with the earlier server.
   function view:reconcile(mask)
     self.withdrawn = {}
     for i,k in ipairs({"school","midgaard","gloomy","lemmings","abyss"}) do
@@ -623,12 +705,19 @@ function drawing.new(slot,session,recovery)
 
   function view:commit(k,c)
     assert(not (self.withdrawn and self.withdrawn[k]),"Drawing withdrawn")
+    if self.requiresAccess then
+      local row = self.allowed and self.allowed[k]
+      assert(not self.holdAccess and row and row[1]=="m" and row[3]==c.layout,"Unconfirmed drawing")
+      self.paused[k] = nil
+    end
     install(k,c)
+    if slot.areas.retained then slot.areas.retained[k] = nil end
     if self.current and type(self.hint)=="table" and self.hint.area==k then
       local pending = self.waiting
       self:live(self.current,self.hint)
       if pending and not self.waiting and not DD_GUI.room_withheld then centerview(self.current.vnum) end
     end
+    if self.requiresAccess then session.resumeMap() end
     if next(self.conflicts) and not self.warned then
       self.warned = true
       cecho("<yellow>Kept an unverified native room. Use ddmap conflicts to review.<reset>\n")
@@ -665,6 +754,7 @@ function drawing.new(slot,session,recovery)
   function view:live(info,hint)
     local n = info.vnum
     self.current,self.hint,self.waiting = info,hint,false
+    if not self:accepts(hint) then self.waiting=true return true,false end
     if type(hint)=="table" and hint.mode=="managed" and type(hint.area)=="string" then
       local k = hint.area
       self.names[k] = info.area

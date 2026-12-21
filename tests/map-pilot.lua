@@ -1,6 +1,6 @@
 -- Run once per empty portable test profile. Make the normal GUI path
 -- handle the handshake, without using a real server or player map.
-local source = ...
+local source,scenario = ...
 if not source or not getMudletHomeDir then return "SKIP native Mudlet test" end
 local home = getMudletHomeDir():gsub("\\","/")
 assert(home==os.getenv("DD4_MAP_TEST_HOME") and home:match("/profiles/DD4%-G01%-"))
@@ -30,7 +30,7 @@ local function response(state)
 end
 local function ready(id,mask,who)
         gmcp.DDMap.Ready={version=1,world=world,character=who or player,
-                session=id:rep(32),temporary=false,mode="player",withdrawn=mask}
+                session=id:rep(32),temporary=false,mode="player",withdrawn=mask,access=mask==32 and 1 or nil}
         raiseEvent("gmcp.DDMap.Ready")
 end
 local function start()
@@ -40,6 +40,9 @@ local function start()
         assert(sent[#sent]=='DDMap.Pilot "'..token..'"')
         response("started")
         assert(DD_GUI.map_trial)
+end
+if scenario=="access" then
+        return assert(loadfile(source.."tests/map-access.lua"))(start,response,ready,sent)
 end
 command("status")
 response("eligible")

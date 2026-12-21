@@ -529,7 +529,7 @@ function define_boxes()
         }, DD_GUI.MapBox)
         DD_GUI.Mapper:setColor(0, 0, 0, 255)
         if DD_GUI.room_withheld or DD_GUI.map_on_hold or
-           (DD_GUI.map_trial and not (DD_GUI.MapSession and DD_GUI.MapSession.active)) then
+           (DD_GUI.map_trial and not (DD_GUI.MapSession and DD_GUI.MapSession.active and DD_GUI.MapSession.located and DD_GUI.mapper_loaded)) then
                 DD_GUI.Mapper:hide()
         end
         

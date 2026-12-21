@@ -14,7 +14,6 @@ local function dd_mapper_call(fn, ...)
 end
 
 function load_dd_mapper()
-        cecho("Loading Dragons Domain custom mapper.\n")
 
         map = map or {}
         map.room_info = map.room_info or {}
@@ -1366,7 +1365,11 @@ function load_dd_mapper()
         end
 
         local travel = DD_GUI.MapTravel.new({
-                state=state, session=session, locked=locked, short=short_direction,
+                state=state, session=session, short=short_direction,
+                locked=function()
+                        return locked() or (session and session.view and
+                                (session.view.holdAccess or session.view.waiting or not DD_GUI.mapper_loaded))
+                end,
                 say=mapper_echo, paint=refresh_route_highlights, clear=clear_highlights
         })
         DD_GUI.travel = travel
@@ -1804,6 +1807,7 @@ function load_dd_mapper()
                                         end
                                 end
                         end
+                        if session and session.view then session.checkpoint() end
                 elseif action == "quest" then
                         local quest = gmcp and gmcp.Char and gmcp.Char.Quest
                         if session and quest ~= session.quest then return end
