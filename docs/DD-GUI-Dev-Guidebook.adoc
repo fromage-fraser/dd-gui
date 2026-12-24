@@ -242,6 +242,20 @@ link:../src/scripts/DD/MapDrawing.lua[MapDrawing.lua] draws the disclosed direct
 
 Since 0.0.168, link:../src/scripts/DD/MapLandmarks.lua[MapLandmarks.lua] puts a small gold number at the corner of each known landmark. From 0.0.169 the key starts folded at every window size. Click the *+ Landmarks* strip below the map to open it. Wide panels show the list on the right and narrow ones show it underneath. Click to advance through longer lists, then click the last page to fold it away. The key follows the character’s area and floor and keeps your choice as you move or resize the window. The key disappears on floors without markers, during a blackout and when a session ends.
 
+For a same-floor wrap, draw a short arrow pointing out of the room and keep
+the real destination on the native exit for pathfinding. The landmark key
+lists only discovered routes in north, east, south, west order. For example,
+a fully explored Shadowsea corner can read
+“Overlapping ruins / N → 27129 · W → 27130”. A route that really changes
+floors still says which floor it reaches. Check both wraps at 27128 and
+then withdraw one. The other route and the landmark should remain.
+
+DD4 sends bends as signed east and north offsets in half-squares from the
+source room. In MapDrawing.lua, add half of each offset to the source's
+current position. Each bend starts from that same origin. Mudlet needs
+absolute coordinates. DD4 has already accounted for Builder's vertical axis.
+Keep the player's own lines intact when a drawing changes.
+
 Numbers are assigned on each floor from known rooms. Later discoveries fill gaps without renumbering existing pins. A pin is a native label, so the room can still show its healer, bank or shop symbol. The character map keeps the label ID, text and position with the room’s edits. When upgrading a saved map, replace only unchanged DD4 captions. Leave moved, edited or removed labels alone. The school uses its own signed-off drawing digest and original label positions, including the portal cues. Check the four Gloomy Forest landmarks, the workshop and its shop symbol, and the school portal cues when changing this code.
 
 Move a managed room to pin it. If it occupies another room's official cell, the other room can use a free cell on the same floor. Use `ddmap follow` in your current room or *Follow official position* on selected rooms to release pins. Refreshing keeps your pins. The destructive area reset is disabled for drawings and the starter. A personal name, symbol, colour or travel weight stays yours on later visits. Use `ddmap info` to compare names. Free labels and hand-drawn lines stay where you put them. Use `ddmap conflicts` to find custom rooms with matching numbers. Leave them for manual review.
@@ -308,6 +322,11 @@ Type `ddmap go 3713` in Sanctuary in Mud School. You should walk north to 3712 a
 Use `ddmap stop` to interrupt travel. A manual direction or door command also takes over. `sysDataSendRequest` lets the controller recognise typed commands and aliases without keeping a command log. Look, scan, equipment and conversation can continue. Losing sight, disconnecting, changing owner or unloading the package cancels pending actions. `ddmap cancel` still cancels an area reset.
 
 Older servers without filtered room data can still use text, native doors and `exits`. A scalar there is a destination vnum. The link:../src/triggers/DD/Mapping[Mapping triggers] recognise `(closed)` and `[locked]`. Fast mode can send the full route on these servers. DD4 always waits for confirmation.
+
+Run link:../tests/map-geometry.lua[the map drawing test] in a fresh disposable
+trial profile. Pass it the repository root with a trailing slash. It uses
+Mudlet's native exits, paths, labels and lines with synthetic room data.
+It also checks that changing the drawing leaves a personal line alone.
 
 Run link:../tests/map-travel.lua[the native movement test] in a fresh disposable trial profile using the same safeguards and `pilots.txt` capture as the map update tests. It replaces the test process's timers and send functions.
 

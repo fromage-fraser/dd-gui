@@ -227,21 +227,35 @@ local function inkLine(n,d,spec)
   spec.drawn = assert(getCustomLines(n)[d])
 end
 
+-- A wrap still has a real destination for walking. Draw a short arrow
+-- towards the edge instead of a line across the rooms in between.
+local compass = {"n","e","s","w"}
+local step = {n={0,1},e={1,0},s={0,-1},w={-1,0}}
 local function artwork(tx,n,d,edit,edge,target)
   local key = "line."..d
   local old = edit[key]
-  local bent = edge and #edge>9 and edge[7]==0 and edit.xyz[3]==target[3]
-  if not old and not bent then return end
+  local level = edge and edit.xyz[3]==target[3]
+  local bent = level and #edge>9 and edge[7]==0
+  local wrap = level and edge[7]==1 and step[d]
+  if not old and not bent and not wrap then return end
   local actual = getCustomLines(n)[d]
   if edit.private[key] or (old and not same(actual,old.drawn)) or (actual and not old) then
     edit.private[key],edit[key] = true,nil
     return
   end
   local spec
-  if bent then
+  if bent or wrap then
+    local x,y,z = unpack(edit.xyz)
     local points = {edit.xyz}
-    for i=10,#edge,2 do points[#points+1]={edge[i],edge[i+1],target[3]} end
-    points[#points+1] = target
+    if wrap then
+      points[2] = {x+wrap[1]*0.65,y+wrap[2]*0.65,z}
+    else
+      -- DD4 sends half-square offsets from the source, already north-up.
+      for i=10,#edge,2 do
+        points[#points+1] = {x+edge[i]/2,y+edge[i+1]/2,z}
+      end
+      points[#points+1] = target
+    end
     spec = {points=points,style=edge[8]==1 and "dash line" or "solid line",
             colour=edge[9]==1 and {255,221,143} or {184,173,143}}
     if old and same(spec.points,old.points) and spec.style==old.style and same(spec.colour,old.colour) then return end
@@ -561,8 +575,11 @@ function drawing.new(slot,session,recovery)
             end
             artwork(tx,n,d,edit,e,edits[tostring(to)].xyz)
           end
-          if rows[n] and (e[7]==1 or (d~="u" and d~="d" and c.rooms[n][6]~=c.rooms[to][6])) then
-            captions[n] = d:upper().." to floor "..c.rooms[to][6]
+          local floor = c.rooms[to][6]
+          if rows[n] and step[d] and (e[7]==1 or c.rooms[n][6]~=floor) then
+            captions[n] = captions[n] or {}
+            local where = c.rooms[n][6]==floor and (" → "..to) or (" to floor "..floor)
+            captions[n][d] = d:upper()..where
           end
         end
       end
@@ -571,7 +588,14 @@ function drawing.new(slot,session,recovery)
       for n,r in pairs(rows) do
         local e = edits[tostring(n)]
         local text = r[10]
-        if captions[n] then text = text=="" and captions[n] or text.." / "..captions[n] end
+        if captions[n] then
+          -- A corner can have two wraps. Keep the key stable across updates.
+          local exits = {}
+          for _,d in ipairs(compass) do
+            if captions[n][d] then exits[#exits+1] = captions[n][d] end
+          end
+          text = (text=="" and "" or text.." / ")..table.concat(exits," · ")
+        end
         if recovered or e.withdrawn then
           if recovered then e.label = previous[tostring(n)] and previous[tostring(n)].label end
           e.withdrawn = nil
