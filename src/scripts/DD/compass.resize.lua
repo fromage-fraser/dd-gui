@@ -44,14 +44,20 @@ function dd_gui_compass_handle_move(event)
   local mouse_x, mouse_y = getMousePosition()
   local drag = compass.handle_drag
   local win_width, win_height = getMainWindowSize()
+  if win_width <= 0 or win_height <= 0 then return end
   local x = math.max(0, math.min(win_width - drag.width,
     drag.x + mouse_x - drag.mouse_x))
   local y = math.max(0, math.min(win_height - drag.height,
     drag.y + mouse_y - drag.mouse_y))
 
+  -- Keep the pad proportional when the player gives it a new position.
+  local was_default = tostring(compass.back.y):match("^91%%%-%d+$")
   compass.back:move(
     string.format("%.5f%%", (x / win_width) * 100),
     string.format("%.5f%%", (y / win_height) * 100))
+  if was_default then
+    compass.back:resize(string.format("%.5f%%", drag.width * 100 / win_width), drag.height)
+  end
 end
 
 function dd_gui_compass_handle_release(event)
@@ -74,8 +80,6 @@ function dd_gui_compass_handle_release(event)
 end
 
 function build_compass()
-  local mw, mh = getMainWindowSize()
-
   local previous_geometry
   if compass and compass.back and compass.back._dd_gui_adjustable then
     previous_geometry = {
@@ -85,16 +89,9 @@ function build_compass()
       height = compass.back.height,
     }
   end
-  local previous_default_size = previous_geometry and
-    (tostring(previous_geometry.width) == "8%" or
-      tostring(previous_geometry.width) == "9%") and
-    (tostring(previous_geometry.height) == "8%" or
-      tostring(previous_geometry.height) == "9%")
-
-  local compass_layout_path = ms_path .. "/layout/compass.back.lua"
-  local saved_layout = io.exists and io.exists(compass_layout_path)
-
   if compass and compass.back and compass.back.delete then
+    if compass.highlight_timer then killTimer(compass.highlight_timer) end
+    compass.refresh = nil
     compass.back:delete()
   end
 
@@ -119,7 +116,6 @@ function build_compass()
       s = "s",
       d = "down",
     },
-    ratio = mw / mh,
     labels = {
       nw = "EQ",
       n = "N",
@@ -151,41 +147,6 @@ function build_compass()
   compass.back = DD_GUI.new_adjustable_container and
     DD_GUI.new_adjustable_container(compass_constraints, main) or
     Geyser.Label:new(compass_constraints, main)
-
-  -- Migrate the old shipped position after Adjustable.Container has loaded
-  -- the profile layout. This keeps the correction one-time and preserves any
-  -- position the player has chosen themselves.
-  local old_default_position =
-    tostring(compass.back.x) == "52%" and
-    tostring(compass.back.y) == "70%" and
-    tostring(compass.back.width) == "11%" and
-    tostring(compass.back.height) == "11%"
-  if (tostring(compass.back.x) == "60%" and
-      tostring(compass.back.y) == "82%") or old_default_position then
-    compass.back:move("54%", "70%")
-    compass.back:resize("11%", "11%")
-    if compass.back.get_width then
-      compass.back:resize("11%", compass.back:get_width())
-    end
-    if compass.back.save then
-      compass.back:save()
-    end
-  end
-
-  if compass.back._dd_gui_adjustable and previous_default_size then
-    compass.back:resize("11%", "11%")
-    if compass.back.get_width then
-      compass.back:resize("11%", compass.back:get_width())
-    end
-    if compass.back.save then
-      compass.back:save()
-    end
-  end
-
-  if compass.back._dd_gui_adjustable and not saved_layout and
-     (not previous_geometry or previous_default_size) then
-    compass.back:resize(compass.back.width, compass.back:get_width())
-  end
 
   local compass_parent = compass.back
   if compass.back._dd_gui_adjustable then
@@ -219,27 +180,10 @@ function build_compass()
     compass.back:setStyleSheet(compass_surface_css())
   end
 
-  compass.box = Geyser.HBox:new({
-    name = "compass.box",
-    x = "3%",
-    y = "3%",
-    width = "94%",
-    height = "94%",
-  }, compass_parent)
-
-  compass.row1 = Geyser.VBox:new({name = "compass.row1"}, compass.box)
-  compass.row2 = Geyser.VBox:new({name = "compass.row2"}, compass.box)
-  compass.row3 = Geyser.VBox:new({name = "compass.row3"}, compass.box)
-
-  compass.nw = Geyser.Label:new({name = "compass.nw"}, compass.row1)
-  compass.w = Geyser.Label:new({name = "compass.w"}, compass.row1)
-  compass.sw = Geyser.Label:new({name = "compass.sw"}, compass.row1)
-  compass.n = Geyser.Label:new({name = "compass.n"}, compass.row2)
-  compass.look = Geyser.Label:new({name = "compass.look"}, compass.row2)
-  compass.s = Geyser.Label:new({name = "compass.s"}, compass.row2)
-  compass.u = Geyser.Label:new({name = "compass.u"}, compass.row3)
-  compass.e = Geyser.Label:new({name = "compass.e"}, compass.row3)
-  compass.d = Geyser.Label:new({name = "compass.d"}, compass.row3)
+  compass.box = Geyser.Container:new({name = "compass.box"}, compass_parent)
+  for _, name in ipairs(compass.buttons) do
+    compass[name] = Geyser.Label:new({name = "compass." .. name}, compass.box)
+  end
 
   local theme = DD_GUI.Theme
 
@@ -418,7 +362,63 @@ function build_compass()
     setLabelOnLeave("compass." .. direction, "compass.onLeave", direction)
   end
 
+  -- The old defaults saved a percentage width alongside a fixed pixel height.
+  -- Anchor the bottom just above the gauges, even when the window gets wider.
+  local function default_position(back)
+    local x, y = tostring(back.x), tostring(back.y)
+    if x == "54%" and y:match("^91%%%-%d+$") then return true end
+    if x == "60%" and y == "82%" then return true end
+    return (x == "52%" or x == "54%") and y == "70%" and
+      (back.width == "8%" or back.width == "9%" or back.width == "11%")
+  end
+
+  local function place(widget, x, y, width, height)
+    if widget.x == x and widget.y == y and
+       widget.width == width and widget.height == height then return end
+    widget.x, widget.y, widget.width, widget.height = x, y, width, height
+    widget:set_constraints()
+  end
+
+  local function px(n) return n .. "px" end
+
+  local function fit_compass()
+    local back = compass.back
+    local mw, mh = getMainWindowSize()
+    if mw <= 0 or mh <= 0 or back.minimized then return end
+
+    if default_position(back) then
+      local side = math.floor(math.min(math.max(102, mw * 0.11), mh * 0.24, mw * 0.17) + 0.5)
+      place(back, "54%", "91%-" .. side, px(side), px(side))
+    else
+      -- Keep the player's own position and width. Geyser rounds each edge
+      -- separately, so use the width that actually made it onto the screen.
+      local left = back:get_x()
+      local width = math.floor(left + back:get_width() + 0.5) - math.floor(left + 0.5)
+      place(back, back.x, back.y, back.width, px(width))
+    end
+
+    -- Adjustable reserves extra space at the top. A percentage grid inside
+    -- that rectangle would still squash the keys even in a square frame.
+    local w, h = compass_parent:get_width(), compass_parent:get_height()
+    local key = math.max(1, math.floor(math.min(w, h) * 0.94 / 3))
+    local grid = key * 3
+    place(compass.box, px(math.max(0, math.floor((w - grid) / 2))),
+      px(math.max(0, math.floor((h - grid) / 2))), px(grid), px(grid))
+    for i, name in ipairs(compass.buttons) do
+      if compass.key_size ~= key then
+        compass[name]:setFontSize(math.max(6, math.min(8, math.floor(key / 5))))
+      end
+      place(compass[name], px((i - 1) % 3 * key), px(math.floor((i - 1) / 3) * key), px(key), px(key))
+    end
+    compass.key_size = key
+  end
+
   function compass.refresh()
+    -- Changing an Adjustable container raises another reposition event.
+    if compass.fitting then return end
+    compass.fitting = true
+    fit_compass()
+    compass.fitting = false
     if compass.surface then
       compass.surface:setStyleSheet(compass_surface_css())
     elseif compass.back and compass.back.setStyleSheet then
@@ -438,12 +438,7 @@ function build_compass()
     end
   end
 
-  function compass.resize()
-    if compass.back and not compass.back._dd_gui_adjustable then
-      compass.back:resize(compass.back.width, compass.back:get_width())
-    end
-    compass.refresh()
-  end
+  compass.resize = compass.refresh
 
   if not DD_GUI.compass_handlers_registered then
     registerAnonymousEventHandler("sysWindowResizeEvent", function()
