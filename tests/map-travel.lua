@@ -365,8 +365,64 @@ setRoomUserData(60001,"dd_gui.avoid","1")
 assert(map.speedwalk(60003))
 assert(commandsSoFar()=="east",commandsSoFar())
 assert(getRoomWeight(60001)==8 and getExitWeights(60000).n==2 and getSpecialExitsSwap(60000).jump==60003)
+-- A paused map must not swallow manual directions. Exercise both sets of
+-- keypad bindings and the same callback the compass uses.
+local press = assert(code:match("(function DD_GUI.compass_press.-)\n  for _, direction"))
+assert(loadstring(press))()
+compass.commands.nw,compass.commands.look,compass.commands.sw = "equipment","look","scan"
+local function key(name)
+ dofile(source.."src/keys/DD_GUI/"..name..".lua")
+end
+begin()
+gmcp.Char.Vitals={position=8}
+gmcp.Char.Worth={level=50}
+show(3722,{n=way(3723)})
+DD_GUI.map_on_hold=true
+for _,name in ipairs({"Numpad8","Numpad6","Numpad2","Numpad4","Numpad9","Numpad3",
+                      "North","East","South","West","Up","Down",
+                      "Numpad7","Numpad5","Numpad1","Numpad7Home","Look","Numpad1End","Scan"}) do
+ key(name)
+end
+assert(commandsSoFar()=="north,east,south,west,up,down,north,east,south,west,up,down,equipment,look,scan,equipment,look,scan,scan",commandsSoFar())
+assert(not map.speedwalk(3723))
+begin()
+locked()
+key("Numpad8")
+key("Numpad8")
+door("closed")
+door("open")
+expect("unlock north,open north,north",true)
+show(3723,{s=way(3722)},walk(3722,"n"))
+expect("unlock north,open north,north",false)
+begin()
+locked()
+key("Numpad8")
+failure("You lack the key.")
+door("closed")
+expect("unlock north",false)
+begin()
+locked()
+gmcp.Char.Worth.level=106
+key("Numpad8")
+expect("north",true)
+begin()
+show(3722,{n=way(3723,"wall")})
+key("North")
+expect("",false)
+DD_GUI.map_on_hold=false
+gmcp.Char.Worth.level=50
+begin()
+locked()
+s.view.waiting=true
+key("North")
+assert(commandsSoFar()=="unlock north")
+assert(not map.speedwalk(3723))
+s.view.waiting=false
+
 begin() locked() click("n")
 event("Room","Visibility",{visible=false})
 wait(9)
+expect("unlock north",false)
+key("Numpad8")
 expect("unlock north",false)
 return "PASS compass, door confirmations, arrival causes, routes, locks, takeover and cancellation"

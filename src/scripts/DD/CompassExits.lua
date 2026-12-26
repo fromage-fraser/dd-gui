@@ -706,6 +706,11 @@ if type(registerAnonymousEventHandler) == "function" then
                 "gmcp.Room.Info",
                 function()
                         if not DD_GUI.resume_room_view() then return end
+                        -- A manual door can open while the mapper is paused.
+                        local travel = DD_GUI.travel
+                        if travel and travel.pending and travel.pending.manual then
+                                travel:room(gmcp.Room.Info)
+                        end
                         if compass and compass.refresh_way_labels then compass.refresh_way_labels() end
                         DD_GUI.refresh_exit_status_from_gmcp()
                         schedule_exit_status_refresh(0.05)

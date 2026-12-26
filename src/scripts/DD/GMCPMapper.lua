@@ -1989,6 +1989,10 @@ function load_dd_mapper()
         end
 
         function map.eventHandler(event, ...)
+                if event == "onMoveFail" then
+                        stop_route("Travel stopped because movement failed.")
+                        return
+                end
                 if locked() then return end
                 local args = {...}
                 if event == "gmcp.Room.Visibility" or event == "sysConnectionEvent" then
@@ -2015,7 +2019,7 @@ function load_dd_mapper()
                         local changed, created, marker = reconcile_room(info)
                         if marker==false then
                                 if DD_GUI.MapLandmarks then DD_GUI.MapLandmarks.hide() end
-                                stop_route()
+                                if state.route then stop_route() end
                                 return
                         end
                         if DD_GUI.MapLandmarks then DD_GUI.MapLandmarks.refresh(info.vnum) end
@@ -2026,7 +2030,7 @@ function load_dd_mapper()
                         end
                         centerview(info.vnum)
 
-                        travel:room(gmcp.Room.Info)
+                        if state.route then travel:room(gmcp.Room.Info) end
                         if not state.route then refresh_quest_marker() end
 
                         if changed and save_dd_mapper then
@@ -2036,8 +2040,6 @@ function load_dd_mapper()
                         if session then session.quest = gmcp.Char and gmcp.Char.Quest end
                         clear_highlights()
                         refresh_quest_marker()
-                elseif event == "onMoveFail" then
-                        stop_route("Travel stopped because movement failed.")
                 elseif event == "shiftRoom" then
                         DD_GUI.mapper_shift(args[1])
                 end
