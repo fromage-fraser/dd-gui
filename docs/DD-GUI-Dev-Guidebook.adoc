@@ -240,7 +240,13 @@ link:../src/scripts/DD/MapReceiver.lua[MapReceiver.lua] checks the login, transf
 
 link:../src/scripts/DD/MapDrawing.lua[MapDrawing.lua] draws the disclosed directions in Mudlet. Crossing into another drawing needs both endpoint generations confirmed during this login. The bundled school keeps its public layout and portal commands until the starter migration. Landmarks, shaded districts and floor hints belong to the known rooms. A custom line never creates an exit.
 
-Since 0.0.168, link:../src/scripts/DD/MapLandmarks.lua[MapLandmarks.lua] puts a small gold number at the corner of each known landmark. From 0.0.169 the key starts folded at every window size. Click the *+ Landmarks* strip below the map to open it. Wide panels show the list on the right and narrow ones show it underneath. Click to advance through longer lists, then click the last page to fold it away. The key follows the character’s area and floor and keeps your choice as you move or resize the window. The key disappears on floors without markers, during a blackout and when a session ends.
+Since 0.0.168, link:../src/scripts/DD/MapLandmarks.lua[MapLandmarks.lua] puts a small gold number at the corner of each known landmark. From 0.0.169 the key starts folded at every window size. Click the *+ Landmarks* strip below the map to open it. Wide panels show the list on the right and narrow ones show it underneath. Click the heading to advance through longer lists, then click the last heading to fold the key away. The key follows the character’s area and floor and keeps your choice as you move or resize the window. The key disappears on floors without markers, during a blackout and when a session ends.
+
+From 0.0.174, double-click a landmark’s number or name to speedwalk there. A single click on a name leaves the list open. If the name wraps, either line works. Use `ddmap stop` to stop walking.
+
+`MapLandmarks.lua` gets each destination from the room that owns the label. The gold number can repeat on another floor. `MudSchool.lua` also recognises older starter maps by matching the original labels to their rooms by title and position. This matters because two rooms say “Enter portal”. Double-clicking either takes you to that portal room.
+
+The double-click callback checks the current list again, then calls `map.speedwalk` just like `ddmap go`. The walker checks the character’s known route, Avoid settings, visibility and door states. It explains when there’s no confirmed route. The list never issues a movement command itself.
 
 For a same-floor wrap, draw a short arrow pointing out of the room and keep
 the real destination on the native exit for pathfinding. The landmark key

@@ -74,6 +74,7 @@ end
 
 local panel, parent, last, resize, displayed
 local collapsed = true
+local rows = {}
 function pins.hide()
   if not last then return end
   last,displayed = nil,nil
@@ -93,17 +94,21 @@ function pins.entries(n)
      (DD_GUI.map_trial and (not view or not session.active or not session.located or not DD_GUI.mapper_loaded or view.waiting)) then return {} end
   local area,z = getRoomArea(n),select(3,getRoomCoordinates(n))
   local list = {}
-  local function add(pin)
-    if pin and pin.title and pin.z==z and pins.matches(area,pin) then
-      list[#list+1]=pin
+  local function add(pin,room)
+    if pin and pin.title and pin.z==z and room and roomExists(room) and
+       getRoomArea(room)==area and pins.matches(area,pin) then
+      list[#list+1]={text=pin.text,title=pin.title,room=room,id=pin.id}
     end
   end
   if DD_GUI.school_landmarks and roomExists(3725) and area==getRoomArea(3725) then
-    for _,pin in pairs(DD_GUI.school_landmarks(area)) do add(pin) end
+    for _,pin in pairs(DD_GUI.school_landmarks(area)) do add(pin,pin.room) end
   elseif view then
     local key = view.ids[n]
     if key and view.confirmed[key] then
-      for _,e in pairs(view.slot.personal[key] or {}) do add(e.label) end
+      for id,e in pairs(view.slot.personal[key] or {}) do
+        local room = tonumber(id)
+        if not e.withdrawn and view.ids[room]==key then add(e.label,room) end
+      end
     end
   end
   table.sort(list,function(a,b) return tonumber(a.text)<tonumber(b.text) end)
@@ -147,8 +152,7 @@ local function pagesFor(list,width,height)
       local page = pages[#pages]
       page[column] = page[column] or {}
       local number = (i==1 or used==0) and pin.text or ""
-      table.insert(page[column],'<tr><td width="22" align="center"><b style="color:#ffcf5c;">'..
-        number..'</b></td><td>'..escape(line)..'</td></tr>')
+      table.insert(page[column],{pin=pin,number=number,line=line})
       used = used+1
     end
   end
@@ -156,18 +160,73 @@ local function pagesFor(list,width,height)
 end
 
 local pages,columns,current
+
+-- A map update can arrive between the two clicks. Check the current
+-- character's list again before handing the trip to the normal walker.
+local function visit(row,event)
+  if event and event.button~="LeftButton" then return end
+  if not last or collapsed or DD_GUI.MapLandmarks~=pins or not row.pin or
+     DD_GUI.MapBox~=parent or row.hidden or row.auto_hidden then return end
+  local n = map and map.room_info and tonumber(map.room_info.vnum)
+  if not n or n~=displayed or not map.speedwalk then return end
+  for _,pin in ipairs(pins.entries(n)) do
+    if pin.room==row.pin.room and pin.id==row.pin.id and
+       pin.text==row.pin.text and pin.title==row.pin.title then
+      return map.speedwalk(pin.room)
+    end
+  end
+end
+
+-- Reuse the same labels when the character changes floors or turns a page.
+local function cell(i,x,y,width)
+  local row = rows[i]
+  if not row then
+    row = Geyser.Label:new({
+      name="DD_GUI.Landmarks."..i,x=x,y=y,width=width,height=16,
+    },panel)
+    rows[i] = row
+    row:setStyleSheet("background-color: #100e0b; font-family: Consolas; font-size: 12px; color: #eee3ce;")
+    if i==1 then
+      row:setClickCallback(pins.toggle)
+    else
+      row:setDoubleClickCallback(function(event) visit(row,event) end)
+    end
+  else
+    row:move(x,y)
+    row:resize(width,16)
+    row:show()
+  end
+  return row
+end
+
+local function clearRows()
+  for _,row in ipairs(rows) do
+    row.pin = nil
+    row:hide()
+  end
+end
+
 local function render()
+  clearRows()
   local page = pages[current]
   local header = #pages>1 and ("Key  "..current.."/"..#pages) or "Landmarks"
   header = header..(current<#pages and "  ›" or "  −")
-  panel:setToolTip(current<#pages and "Click for the next page" or "Click to fold the key away")
-  local body = '<table width="100%" cellspacing="0" cellpadding="0"><tr>'
-  for i=1,columns do
-    body = body..'<td valign="top" width="'..(100/columns)..'%"><table cellspacing="0" cellpadding="0">'..
-      table.concat(page[i] or {})..'</table></td>'
+  local width = math.floor(panel:get_width())-6
+  local head = cell(1,3,3,width)
+  head:setToolTip(current<#pages and "Click for the next page" or "Click to fold the key away")
+  head:echo('<b style="color:#ffcf5c;">'..header..'</b>')
+  local index,span = 1,math.floor(width/columns)
+  for col=1,columns do
+    for line,entry in ipairs(page[col] or {}) do
+      index = index+1
+      local row = cell(index,3+(col-1)*span,21+16*(line-1),span)
+      row.pin = entry.pin
+      row:setToolTip("Double-click to speedwalk to room "..entry.pin.room)
+      row:echo('<table cellspacing="0" cellpadding="0"><tr><td width="22" align="center">'..
+        '<b style="color:#ffcf5c;">'..entry.number..'</b></td><td>'..
+        escape(entry.line)..'</td></tr></table>')
+    end
   end
-  panel:echo('<div style="font-size:12px;color:#eee3ce;"><b style="color:#ffcf5c;">'..
-    header..'</b>'..body..'</tr></table></div>')
 end
 
 function pins.toggle()
@@ -190,19 +249,22 @@ function pins.refresh(n)
   local width = math.floor(box:get_width())
   local height = math.floor(box:get_height())
   local names = {tostring(width),tostring(height)}
-  for _,pin in ipairs(list) do names[#names+1]=pin.text.." "..pin.title end
+  for _,pin in ipairs(list) do names[#names+1]=pin.room.." "..pin.id.." "..pin.text.." "..pin.title end
   local key = table.concat(names,"\n")
   displayed = n
   if last==key and parent==box then return end
   if parent~=box then
+    clearRows()
     if panel then panel:hide() end
+    rows = {}
     parent = box
     panel = Geyser.Label:new({
       name="DD_GUI.Landmarks",x="68%",y="2%",width="30%",height="96%",
     },box)
-    panel:setClickCallback(pins.toggle)
+    panel:setClickCallback(function() if collapsed then pins.toggle() end end)
   end
   if collapsed then
+    clearRows()
     last = key
     mapper:resize("96%","-23px")
     panel:move("2%","-22px")
@@ -213,6 +275,8 @@ function pins.refresh(n)
     panel:show()
     return
   end
+  panel:echo("")
+  panel:setToolTip("Double-click a landmark to speedwalk there")
   local side = width>=380
   if side then
     local share = math.min(34,math.ceil(15800/width))
