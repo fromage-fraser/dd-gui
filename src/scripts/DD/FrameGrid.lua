@@ -204,6 +204,12 @@ local function add_region(self, id, widget, options)
                 return
         end
 
+        -- Geyser rounds both edges. Rounding a percentage width by itself
+        -- can leave the frame one pixel wider than a moved keypad.
+        if id == "CompassBox" and widget.pixel_geometry then
+                bounds.x, bounds.y, bounds.width, bounds.height = widget:pixel_geometry()
+        end
+
         local region = {
                 id = id,
                 widget = widget,

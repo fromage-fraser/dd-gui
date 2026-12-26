@@ -270,35 +270,6 @@ function DD_GUI.migrate_layout_defaults()
                 end
         end
 
-        if compass and compass.back and compass.back.get_x and
-           compass.back.get_y then
-                local compass_x = tonumber(compass.back:get_x()) or 0
-                local compass_y = tonumber(compass.back:get_y()) or 0
-                local legacy_compass =
-                        tostring(compass.back.x) == "60%" and
-                        tostring(compass.back.y) == "82%"
-                local shipped_compass =
-                        tostring(compass.back.x) == "52%" and
-                        tostring(compass.back.y) == "70%" and
-                        (tostring(compass.back.width) == "8%" or
-                                tostring(compass.back.width) == "9%" or
-                                tostring(compass.back.width) == "11%")
-                if legacy_compass or
-                   shipped_compass or
-                   (approximately(compass_x, window_width * 0.60, 2) and
-                    approximately(compass_y, window_height * 0.82, 2)) then
-                        compass.back:move("54%", "70%")
-                        compass.back:resize("11%", "11%")
-                        if compass.back.get_width then
-                                compass.back:resize("11%", compass.back:get_width())
-                        end
-                        if compass.back.save then
-                                compass.back:save()
-                        end
-                        changed = true
-                end
-        end
-
         if not legacy_default then
                 if changed and DD_GUI.raise_info_box_contents then
                         DD_GUI.raise_info_box_contents()
@@ -379,16 +350,7 @@ function DD_GUI.reset_layout()
 
         if compass and compass.back then
                 reset_adjustable_box(compass.back, "54%", "70%", "11%", "11%")
-
-                -- Keep the default compass square even when the terminal is
-                -- not square. Its width remains responsive while its height
-                -- is stored in pixels to preserve the intended aspect ratio.
-                if type(compass.back.get_width) == "function" then
-                        compass.back:resize("11%", compass.back:get_width())
-                        if type(compass.back.save) == "function" then
-                                compass.back:save()
-                        end
-                end
+                compass.resize()
         end
 
         if ui and ui.updateBorderSizes then
