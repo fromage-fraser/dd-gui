@@ -108,9 +108,10 @@ end
 
 function DD_GUI.MapTravel.new(opts)
   local self,state,session = {},opts.state,opts.session
-  local function ready()
+  -- A single step needs a visible room. Only a route needs a working map.
+  local function ready(manual)
     local info = live()
-    return not opts.locked() and not DD_GUI.room_withheld and info and
+    return (manual or not opts.locked()) and not DD_GUI.room_withheld and info and
       (not info.visibility or info.visibility=="visible") and
       (tonumber(info.vnum) or 0)>0 and tonumber(info.vnum)
   end
@@ -208,7 +209,7 @@ function DD_GUI.MapTravel.new(opts)
   end
 
   local function issue(p,phase)
-    if session and not session.guard() then return self:stop() end
+    if not p.manual and session and not session.guard() then return self:stop() end
     local command = names[p.direction] or portal
     if phase~="move" then command = phase.." "..command end
     p.phase = phase
@@ -220,7 +221,8 @@ function DD_GUI.MapTravel.new(opts)
   end
 
   local function dispatch(a)
-    if ready()~=a.from then return self:stop() end
+    local manual = not state.route
+    if ready(manual)~=a.from then return self:stop() end
     if state.route then
       local ok,why = permitted(a,true)
       if not ok then return self:stop(why or "The next exit has changed. Travel stopped.") end
@@ -228,7 +230,7 @@ function DD_GUI.MapTravel.new(opts)
       opts.paint()
     end
     local info = live()
-    local p = {from=a.from,direction=a.direction,to=a.to,epoch=session and session.epoch,
+    local p = {manual=manual,from=a.from,direction=a.direction,to=a.to,epoch=session and session.epoch,
       area=info.map and info.map.area,generation=info.map and info.map.generation,
       filtered=info.visibility=="visible"}
     self.pending = p
@@ -296,11 +298,12 @@ function DD_GUI.MapTravel.new(opts)
   end
 
   function self:click(d,command)
-    local n,p = ready(),self.pending
+    local n,p = ready(true),self.pending
     if not n or not names[d] then return self:stop() end
     if p and p.from==n and p.direction==d then
       -- Finish this one request. A second click never queues another step.
       endRoute()
+      p.manual = true
       return
     end
     self:stop()
@@ -336,7 +339,7 @@ function DD_GUI.MapTravel.new(opts)
     self:vitals()
     local p,route = self.pending,state.route
     if not p then return end
-    local n = ready()
+    local n = ready(p.manual)
     if not n or (session and p.epoch~=session.epoch) or
        p.filtered~=(raw.visibility=="visible") then return self:stop() end
     if route then

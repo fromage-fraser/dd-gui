@@ -301,7 +301,11 @@ Run `lua tests/room-fade.lua` for timing, reversals, interruptions and cleanup. 
 
 === Taking a walk
 
-In DD_GUI 0.0.162, the mouse, keypad and speedwalker share link:../src/scripts/DD/MapTravel.lua[MapTravel.lua]. The compass and mapper read the same current snapshot from `CompassExits.lua`. Refresh the native door when the character sees it, even on the starter map. Mudlet shows door codes 1 (open), 2 (closed) and 3 (locked) on horizontal exits. Remove a temporary stub only if `dd_gui.stub.` marks it as ours. Keep the player's own links, lines and stubs.
+In 0.0.173 you can still use the keypad and compass while the map is paused or waiting for a drawing. A manual step needs a visible room from DD4. Speedwalking still needs a confirmed map. In `MapTravel.lua`, a second click in the same direction takes over the current step without queuing another one.
+
+`CompassExits.lua` handles manual door replies from `Room.Info` even while the mapper is paused. `GMCPMapper.lua` checks automatic travel after updating the map. Both stop on a failed move. Test both Num Lock settings and the compass with map delivery paused. A mortal with the right key should unlock, open and move once. An immortal just sends the direction.
+
+The mouse, keypad and speedwalker share link:../src/scripts/DD/MapTravel.lua[MapTravel.lua]. The compass and mapper read the same current snapshot from `CompassExits.lua`. Refresh the native door when the character sees it, even on the starter map. Mudlet shows door codes 1 (open), 2 (closed) and 3 (locked) on horizontal exits. Remove a temporary stub only if `dd_gui.stub.` marks it as ours. Keep the player's own links, lines and stubs.
 
 DD4 lets characters above level 100 walk through closed and locked doors. For those levels, the compass, keypad and speedwalker send just the direction. DD4 still decides whether movement succeeds. This keeps the door shut for everyone else. Test east from 29969 and west back from 29970 with a light. Use the character level in GMCP Char.Worth, as the movement check in DD4 uses level. Never skip a wall, an Avoid setting, a native route lock or arrival confirmation.
 
