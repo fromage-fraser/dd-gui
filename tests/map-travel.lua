@@ -121,6 +121,84 @@ local function option(name)
  dofile(source.."src/aliases/DD/mapper/ddmap.lua")
 end
 
+-- The landmark key uses actual Geyser labels in this disposable profile.
+local function testLandmarks()
+ local pins=DD_GUI.MapLandmarks
+ local previousBox,previousMapper=DD_GUI.MapBox,DD_GUI.Mapper
+ local box=Geyser.Container:new({name="LandmarkFixture",x=4,y=7,width=430,height=290})
+ DD_GUI.MapBox,DD_GUI.Mapper=box,{resize=function() end}
+ local function find(room)
+  local panel=box.windowList["DD_GUI.Landmarks"]
+  for _,w in pairs(panel.windowList) do
+   if not w.hidden and w.pin and w.pin.room==room then return w end
+  end
+  error("Missing visible landmark "..room)
+ end
+ local left={button="LeftButton"}
+ begin()
+ event("Char","Worth",{level=2})
+ locked()
+ pins.refresh(3722)
+ local panel=box.windowList["DD_GUI.Landmarks"]
+ panel.clickCallback(left)
+ local header=panel.windowList["DD_GUI.Landmarks.1"]
+ local old=yajl.to_value(getMapUserData("dd_gui.school.pins"))
+ for _,pin in pairs(old) do pin.room=nil end
+ setMapUserData("dd_gui.school.pins",yajl.to_string(old))
+ assert(find(3710).pin.title==find(3723).pin.title)
+ local row=find(3723)
+ row.doubleClickCallback({button="RightButton"})
+ expect("",false)
+ setRoomUserData(3723,"dd_gui.avoid","1")
+ row.doubleClickCallback(left)
+ expect("",false)
+ clearRoomUserDataItem(3723,"dd_gui.avoid")
+ lockExit(3722,"n",true)
+ row.doubleClickCallback(left)
+ expect("",false)
+ lockExit(3722,"n",false)
+ DD_GUI.map_on_hold=true
+ row.doubleClickCallback(left)
+ DD_GUI.map_on_hold=false
+ expect("",false)
+ header.clickCallback(left)
+ row.doubleClickCallback(left)
+ expect("",false)
+ panel.clickCallback(left)
+ find(3723).doubleClickCallback(left)
+ expect("unlock north",true)
+ door("closed")
+ door("open")
+ expect("unlock north,open north,north",true)
+ show(3723,{s=way(3722)},walk(3722,"n"))
+ expect("unlock north,open north,north",false)
+ begin()
+ local parts={}
+ for _,cell in pairs(panel.windowList) do
+  if cell.pin and cell.pin.room==3725 then parts[#parts+1]=cell end
+ end
+ assert(#parts==2)
+ for _,part in ipairs(parts) do
+  begin()
+  part.doubleClickCallback(left)
+  assert(route() and commandsSoFar()~='')
+ end
+ begin()
+ box:resize(345,235)
+ pins.refresh(3723)
+ local right=find(3723)
+ assert(right:get_x()>find(3710):get_x())
+ right.doubleClickCallback(left)
+ expect("",false)
+ box:resize(430,290)
+ pins.refresh(3723)
+ header.clickCallback(left)
+ pins.hide()
+ box:hide()
+ DD_GUI.MapBox,DD_GUI.Mapper=previousBox,previousMapper
+end
+testLandmarks()
+
 -- A typed destination follows the same door sequence as a map click.
 begin()
 event("Char","Worth",{level=2})
@@ -304,6 +382,40 @@ show(3725,{d=way(3001)})
 assert(map.speedwalk(3001))
 show(3001,{u=way(3725)},walk(3725,"d"),"midgaard")
 expect("down",false)
+-- The server's list uses the room number from this character's drawing.
+do
+ local savedCommands=commands
+ begin()
+ local box=Geyser.Container:new({name="LandmarkServer",x=2,y=5,width=430,height=155})
+ local prevBox,prevMapper=DD_GUI.MapBox,DD_GUI.Mapper
+ DD_GUI.MapBox,DD_GUI.Mapper=box,{resize=function() end}
+ show(3001,{n=way(3054),s=way(3005),u=way(3725)},nil,"midgaard")
+ local pins=DD_GUI.MapLandmarks
+ pins.refresh(3001)
+ pins.toggle()
+ local panel=box.windowList["DD_GUI.Landmarks"]
+ local function cell(i) return panel.windowList["DD_GUI.Landmarks."..i] end
+ local row=cell(3)
+ assert(row.pin.room==3005)
+ local left={button="LeftButton"}
+ local key=s.view.ids[3001]
+ local confirmed=s.view.confirmed[key]
+ s.view.confirmed[key]=nil
+ row.doubleClickCallback(left)
+ s.view.confirmed[key]=confirmed
+ expect("",false)
+ row.doubleClickCallback(left)
+ expect("south",true)
+ begin()
+ cell(1).clickCallback(left)
+ assert(cell(2).pin.room~=3001)
+ pins.hide()
+ cell(2).doubleClickCallback(left)
+ expect("",false)
+ box:hide()
+ DD_GUI.MapBox,DD_GUI.Mapper=prevBox,prevMapper
+ commands=savedCommands
+end
 assert(map.speedwalk(3725))
 event("DDMap","Unavailable",{area="school",session=("a"):rep(32)})
 expect("down,up",false)

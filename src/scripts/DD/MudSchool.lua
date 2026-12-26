@@ -256,8 +256,19 @@ function DD_GUI.school_landmarks(area)
         local saved = getMapUserData(pinKey)
         if saved and saved ~= "" then
                 local ok, list = pcall(yajl.to_value, saved)
-                if ok and type(list)=="table" then return list end
-                return {}
+                if not ok or type(list)~="table" then return {} end
+                -- Older starters saved the pin without its room number. Two
+                -- portals share a caption, so match the position as well.
+                each_label(function(id, row, title)
+                        for _,pin in pairs(list) do
+                                if not pin.room and pin.title==title and roomExists(id) then
+                                        local x,y,z = getRoomCoordinates(id)
+                                        if z==pin.z and math.abs(x+0.26-pin.x)<0.001 and
+                                           math.abs(y+0.76-pin.y)<0.001 then pin.room=id end
+                                end
+                        end
+                end)
+                return list
         end
         local old, list, numbers = getMapLabels(area), {}, {}
         each_label(function(id, row, title, dx, dy)
@@ -269,6 +280,7 @@ function DD_GUI.school_landmarks(area)
                                 local z = xyz[3]
                                 numbers[z] = (numbers[z] or 0)+1
                                 list[#list+1] = DD_GUI.MapLandmarks.create(area,xyz,numbers[z],title)
+                                list[#list].room = id
                                 deleteMapLabel(area,key)
                                 break
                         end
