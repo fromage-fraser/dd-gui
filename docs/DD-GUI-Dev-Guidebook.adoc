@@ -117,6 +117,19 @@ DD_GUI runs Mudlet's native mapper. Leave `generic_mapper` uninstalled. link:../
 
 === The Mud School starter
 
+From 0.0.176, a level-one character can see Mud School before the first save.
+In general release DD4 adds the approved drawing's fingerprint to the
+`saving` reply on `DDMap.Auto`. Older clients can keep waiting for a save.
+DD-GUI checks the fingerprint against the bundled drawing and waits for a
+fresh, visible school room before showing it. No character folder opens and
+the client doesn't request exploration updates.
+
+The starter is temporary. Leaving school, losing sight, withdrawing the
+drawing or switching mapping off closes it. The first successful character
+save opens the usual permanent map automatically. Edits made to the temporary
+drawing won't carry over. Run link:../tests/map-auto.lua[the login tests]
+in a fresh disposable profile to check both paths.
+
 link:../src/resources/maps/mud_school.dat[The native map] uses the 37 vnums in DD4's `server/area/school.are`. There is no 3727. From 3700 you can plan a route to the Loremaster at 3726 before taking your first step. The route still requires you to get through the school, including the locked door at 3722. The stair down from 3725 starts as a stub. Crossing it with sight can teach you the link to the temple at 3001.
 
 DD Builder writes `school.map` and `school.<digest>.starter.json` from the same reviewed drawing. To repeat the export for an existing publication, run `DDBuilder.ExportVerification.exe --school-starter C:/Games/dd4/server/area/area.lst E:/ddbuilder/exports` from the verification build directory. The JSON contains only public school data. Keep the private runtime maps outside the package.

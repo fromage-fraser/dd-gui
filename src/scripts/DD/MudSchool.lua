@@ -170,6 +170,12 @@ local doors = {
 }
 -- End published school
 
+DD_GUI.school_digest = digest
+
+function DD_GUI.school_room(n)
+        return rooms[tonumber(n)] ~= nil
+end
+
 function DD_GUI.school_exit(from, direction, to)
     local row = rooms[tonumber(from)]
     return row and direction ~= "portal" and row[5][direction] == tonumber(to)

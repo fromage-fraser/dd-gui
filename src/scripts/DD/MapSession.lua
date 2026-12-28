@@ -1,5 +1,6 @@
 local auto={}
 local function newSession(consent)
+local starter = consent and consent.starter
 
 -- Mudlet keeps globals alive across package updates. Finish the old session
 -- before accepting events from this copy of the package.
@@ -197,7 +198,7 @@ function session.rebuildRequired()
 end
 
 local function send(kind,id,handle)
-        if not identity or not session.active then return end
+        if starter or not identity or not session.active then return end
         sendGMCP("DDMap."..kind.." "..yajl.to_string({session=identity.session,id=id,handle=handle}))
 end
 
@@ -233,6 +234,14 @@ function session.command(target)
         local v = session.view
         if not v and not target:match("^showall") then return end
         local k = target:match("^get ([a-z0-9_-]+)$")
+        if starter and target=="refresh" then
+                sendGMCP('Core.Supports.Add ["Room 1"]')
+                return true
+        end
+        if starter and (target=="list" or k or target:match("^showall")) then
+                echo("Only the Mud School map is available before your first save.\n")
+                return true
+        end
         if target=="showall status" or target=="showall" or target=="showall off" then
                 if not session.active or not identity then
                         cecho("<yellow>Wait for DD4 to open your character map.<reset>\n")
@@ -278,7 +287,7 @@ end
 local function deliverRoom()
         if not bound or not pending or not session.guard() then return end
         local room = pending
-        if consent and consent.auto and (not identity or type(room.map)~="table" or
+        if not starter and consent and consent.auto and (not identity or type(room.map)~="table" or
            room.map.session~=identity.session) then
                 if DD_GUI.travel then DD_GUI.travel:stop() end
                 session.located=false
@@ -302,6 +311,7 @@ local function deliverRoom()
         if gmcp.Room and gmcp.Room.Info == room then
                 session.located = true
                 map.eventHandler("gmcp.Room.Info")
+                if starter and session.active and not DD_GUI.mapper_loaded then reveal() end
                 if session.view and session.view.requiresAccess then
                         if session.view.waiting then session.cover()
                         elseif not DD_GUI.mapper_loaded then reveal() end
@@ -325,12 +335,16 @@ local function activate(recovery)
         local slot,backup,touched,first,original
         local ok, err = pcall(function()
                 -- Check every storage path before replacing the resident map.
-                slot = store.open(identity)
+                -- The school has no character identity or files of its own.
+                slot = starter and {personal={}, areas={}} or store.open(identity)
                 if consent and slot.starting then original=store.original(slot) end
                 backup = store.preserve()
                 session.residentBackup = backup or session.residentBackup
                 touched = true
                 store.load(slot, recovery)
+                if starter then
+                        assert(getMapUserData("dd_gui.school.digest")==starter, "Unexpected school drawing")
+                end
                 first=slot.starting and not recovery and slot.generation=="starting"
                 if not identity.access and slot.areas.accessRequired then
                         error("This map needs a DD4 server with area access support. Your saved copy is safe.")
@@ -345,7 +359,7 @@ local function activate(recovery)
                         elseif identity.withdrawn then
                                 session.view:reconcile(identity.withdrawn)
                         end
-                        session.receiver = updates.new(identity.session,session.view,send)
+                        if not starter then session.receiver = updates.new(identity.session,session.view,send) end
                 elseif slot.legacy or recovery then
                         store.replay(slot,recovery,function()
                                 error("The old trial has pending drawings. Load the full mapper before retrying.")
@@ -401,7 +415,7 @@ local function activate(recovery)
                 missed = nil
                 if identity.access then sendGMCP("DDMap.Hello {}") else send("Get") end
         end
-        if not identity.access then reveal() end
+        if not starter and not identity.access then reveal() end
         deliverRoom()
         return true
 end
@@ -442,6 +456,7 @@ local function on(event, callback)
 end
 
 local function ready()
+        if starter then return end
         local r = gmcp.DDMap and gmcp.DDMap.Ready
         if offline or disabled then return end
         if type(r) ~= "table" or r.version ~= 1 or not store.token(r.world) or
@@ -556,6 +571,19 @@ on("gmcp.Room.Info", function()
         if type(room) ~= "table" or room.visibility ~= "visible" or (tonumber(room.vnum) or 0) <= 0 then
                 retire()
                 return
+        end
+        if starter then
+                -- Only a new, visible Room.Info can locate us. A late packet
+                -- from a saved character must never become a school visit.
+                if room.map or not DD_GUI.school_room(room.vnum) then
+                        if identity then retire() end
+                        return
+                end
+                if session.finishBlackout then finishDetach() end
+                if not identity then
+                        identity = consent
+                        activate()
+                end
         end
         pending = room
         deliverRoom()
@@ -763,6 +791,7 @@ function pilot.control(action)
                 elseif consent then
                         if s and s.receiver and s.receiver.error then say("Map update interrupted. Try ddmap refresh if it stays paused.")
                         elseif DD_GUI.room_withheld then say("Your map is hidden until you can see again.")
+                        elseif consent.starter then say("Mud School is available. Your own map opens after your first save.")
                         elseif s and s.located and s.active and DD_GUI.mapper_loaded then say("Your character map is open.")
                         else say("Waiting for a visible room and current map access.") end
                 else say(auto.reason or "Waiting for DD4 to identify this character.") end
@@ -816,9 +845,31 @@ watch("gmcp.DDMap.Auto",function()
                 end
                 return
         end
+        local token=DD_GUI.MapStorage.token
+        if consent and consent.starter then
+                if r.state=="saving" and r.school==consent.starter then return end
+                if r.state=="offer" then
+                        if not token(r.token) or not token(r.world) or not token(r.character) then return end
+                elseif r.state~="saving" and r.state~="off" and r.state~="manual" and
+                       r.state~="restricted" and r.state~="hidden" then return end
+                -- Keep watching this connection for the first permanent offer.
+                pause(false)
+                cover()
+        end
         if consent then return end
         auto.replied=true
-        local token=DD_GUI.MapStorage.token
+        if r.state=="saving" and type(r.school)=="string" and not auto.waiting then
+                cancelClock()
+                cover()
+                if r.school~=DD_GUI.school_digest then
+                        message("The school drawing has changed. Check for a DD-GUI update.")
+                        return
+                end
+                if DD_GUI.MapSession and DD_GUI.MapSession.blocked then return end
+                auto.converted=true
+                openSession({auto=true,starter=r.school,temporary=true,mode="school",session=auto.probe})
+                return
+        end
         if r.state=="started" then
                 if not auto.waiting or r.token~=auto.waiting.token then return end
                 local id=auto.waiting
