@@ -131,6 +131,27 @@ Use an empty disposable Mudlet profile with the updated script loaded. Run `lua 
 
 === Opening a character map automatically
 
+General delivery covers every published area. The server only sends rooms
+and routes the character knows. The one starter drawing ships inside
+`DD_GUI.mpackage` as `maps/mud_school.dat`. Keep the editable projects,
+whole-world captures and server drawings private. The custom downloader
+uses link:../custom/files.php[files.php], which skips the old maps folder
+and filters map files even in a media folder.
+
+For a returning player, leave the original profile in place. Let the game
+confirm the world and saved character before opening a character map.
+The first switch protects the shared copy. Subsequent logins reopen the
+same slot. Never copy the shared map into another character's slot. After
+a failed load use `ddmap status` and `ddmap refresh`. Keep the profile
+open while checking the error. If staff have withdrawn a drawing, wait
+for them to restore it. Check the route again after fresh confirmation.
+
+When checking a release, inspect the package and the live custom manifest.
+Check the bundled school in an empty profile, then run the switch and
+update tests in separate disposable profiles. Check landmark floors using
+the room returned in each entry. Mudlet owns the current room coordinates.
+
+
 Use `ddmap status` to check the local view. `ddmap off` stops travel and saves a preference with the completed character slot in this profile. It leaves exploration recording alone. Before identification it lasts for this login. `ddmap on` requests a new handshake. An open map clears the off marker only after the slot loads successfully. A second world or character gets its own choice.
 
 DD4 defaults to delivery off. The old `pilot` setting still needs manual confirmation. `auto` allows automatic startup for the saved IDs on the roster. `general` needs both a staff policy change and `DD4_MAP_ALLOW_GENERAL=1` on the server. A restart without that flag leaves an existing general policy inactive. `DD4_MAP_DELIVERY_OFF` still wins. The original DDMAP1 and DDMAP2 policies keep their meaning. DDMAP3 records the two new settings. Before reverting to older software, switch delivery to off and verify the DDMAP2 file.
@@ -391,8 +412,8 @@ Use `getMudletHomeDir()` to find the *active profile*, not the Mudlet installati
 |===
 |Path |Ownership and recovery
 | `DD_GUI/` |Replaceable installed package. Never store the only copy of a player map, downloaded image or development change here.
-| `DD_GUI_Content/` |Reusable media and layout. Subdirectories include `audio/`, `avatars/`, `compass/`, `custom_rooms/`, `environments/`, `items/`, `mobs/`, `maps/` and `layout/`. `custom_filelist.txt` is the downloaded manifest. Asset lookup prefers a cached file and can fall back to packaged resources.
-| `dragons_domain_mapper.dat` |Player's persistent native map. Distinct from both the bundled `maps/mud_school.dat` and the generic mapper's `map/autosave.dat`.
+| `DD_GUI_Content/` |Reusable media and layout. Subdirectories include `audio/`, `avatars/`, `compass/`, `custom_rooms/`, `environments/`, `items/`, `mobs/` and `layout/`. `custom_filelist.txt` is the downloaded manifest. Asset lookup prefers a cached file and can fall back to packaged resources.
+| `dragons_domain_mapper.dat` |Legacy shared map. Character saves use separate slots. Distinct from both the bundled `maps/mud_school.dat` and the generic mapper's `map/autosave.dat`.
 | `dragons_domain_comms.log`, `dragons_domain_comms_tabs.txt` |Per-profile chat history and preferred tab order. Use test data rather than sharing a player's log in a bug report.
 |===
 

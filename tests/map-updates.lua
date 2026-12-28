@@ -256,7 +256,7 @@ local list=pins.entries(w)
 assert(#list>0 and getRoomChar(w)=="$")
 local seen={}
 for _,entry in ipairs(list) do
- assert(entry.z==-2 and not seen[entry.text])
+ assert(select(3,getRoomCoordinates(entry.room))==-2 and not seen[entry.text])
  seen[entry.text]=true
 end
 assert(#pins.entries(265)==4)

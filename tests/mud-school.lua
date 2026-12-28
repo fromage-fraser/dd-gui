@@ -1,6 +1,7 @@
 -- Run from the checkout root with Lua 5.1. All rooms and files are in memory.
 local function start()
-        DD_GUI = {}
+        -- Exercise the legacy profile. The native switch test covers character slots.
+        DD_GUI = {shared_map_allowed = function() return true end}
         dofile("src/scripts/DD/MudSchool.lua")
         dofile("src/scripts/DD/InitialiseMapper.lua")
 end

@@ -10,7 +10,6 @@ $roots = [
     'environments/',
     'items/',
     'mobs/',
-    'maps/',
 ];
 
 /**
@@ -43,6 +42,8 @@ function list_files_recursively(string $base): void {
             // Recurse into subdirectory
             list_files_recursively($fsPath);
         } elseif (is_file($fsPath)) {
+            // Maps belong to the server. The starter is already in the package.
+            if (preg_match('/\.(?:map|ddmap|dat)$/i', $entry)) { continue; }
             $size = @filesize($fsPath);
             if ($size === false) { $size = 0; } // fall back rather than error
             echo $size . '|' . $path . "\n";
