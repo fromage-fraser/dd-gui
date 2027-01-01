@@ -424,6 +424,81 @@ do
 end
 print("Delayed inspection downloads passed")
 
+-- The same vnum and keyword can have separate room and object illustrations.
+-- A general portrait in the cache must not swallow the more specific LOOK.
+do
+  local general = "items/910_a_throne.png"
+  local illustrated = {owner="item", vnum=910, detail="throne", name="a throne",
+    type="furniture", weight=50, value=99, level=5}
+  local scenery = {owner="room", vnum=910, detail="throne"}
+  local here = gmcp.Room.Info.vnum
+  gmcp.Room.Info.vnum = 910
+  local paintings = {}
+  DD_GUI.ImageFit.set = function(_, _, _, path) paintings[#paintings+1] = path end
+  local function look(data)
+    gmcp.Char.Inspection = data
+    handlers["gmcp.Char.Inspection"]()
+  end
+  local function path(rel) return ms_path.."/"..rel end
+  disk[path(general)] = 450
+  disk[path(room_extra)], disk[path(object_extra)] = nil, nil
+  rows = {"450|"..general, "700|"..room_extra, "800|"..object_extra}
+  art.catalog = {}
+  art:index(art.catalog, general, 450)
+  get_custom_content()
+  look(illustrated)
+  assert(art.request and not art.displayed, "wait for the refreshed list before choosing the default portrait")
+  fire(art.expiry)
+  onDownloadDone(nil, FILELIST_LOCAL)
+  fire(DD_GUI.content_download_timer)
+  assert(f.active.path == path(object_extra))
+  save_active()
+  assert(paintings[1] == path(object_extra) and art.shade.hidden and not art.caption.hidden)
+  assert(art.fields.name == "A throne" and art.fields.value == "99")
+  look(scenery)
+  fire(art.expiry)
+  assert(art.wanted == room_extra and f.active.path == path(room_extra))
+  save_active()
+  assert(paintings[2] == path(room_extra) and not art.canvas.hidden and art.shade.hidden)
+  assert(art.caption.hidden and art.health.hidden and not art.fields)
+  while art.timer do fire(art.timer) end
+  assert(art.canvas.hidden and #paintings == 2)
+
+  -- A late object detail cannot replace a room detail with the same key.
+  disk[path(object_extra)] = nil
+  look(illustrated)
+  fire(DD_GUI.content_download_timer)
+  look(scenery)
+  save_active()
+  assert(art.displayed == path(room_extra))
+  art:stop()
+  look({owner="item", vnum=910, detail="unillustrated"})
+  assert(art.displayed == path(general))
+  look({owner="room", vnum=910, detail="unillustrated"})
+  assert(not art.displayed and not art.request)
+  -- At login we may only have the general item on disk. If the file list
+  -- fails, use that picture rather than leaving the request pending.
+  local lfs = require "lfs"
+  local attributes, dir, previous = lfs.attributes, lfs.dir, art.catalog
+  lfs.attributes = function(file, key)
+    if file == path("items") and key == "mode" then return "directory" end
+    if disk[file] then return attributes(file, key) end
+  end
+  lfs.dir = function() return string.gmatch("910_a_throne.png", "%S+") end
+  disk[path(object_extra)] = nil
+  art.catalog = nil
+  get_custom_content()
+  look(illustrated)
+  assert(art.request and not art.displayed)
+  onDownloadError(nil, "offline", FILELIST_LOCAL)
+  assert(art.displayed == path(general) and not art.request)
+  art:stop()
+  lfs.attributes, lfs.dir, art.catalog = attributes, dir, previous
+  gmcp.Room.Info.vnum = here
+  DD_GUI.ImageFit.set = noop
+end
+print("Room and object extra description checks passed")
+
 -- DD4's autocoin look-in event can race the combat-to-room fade. Even a
 -- cached portrait for the shared corpse must not cover the dying mob.
 dofile("src/scripts/DD/EnemyConsole.lua")
