@@ -406,6 +406,16 @@ Keep the filename rules in `DD_GUI.room_image_path` in `AssetPaths.lua`.
 Queue priority and both painting paths share that function. Compare the
 resolved cache path because Windows may need an escaped filename.
 
+For a mob portrait, `GetCustomContent.lua` calls `DD_GUI.refresh_enemy_image`
+in `update_enemy.lua`. Both combat drawing and download completion use the
+first enemy in `Char.Enemies` and the filename from `DD_GUI.enemy_portrait_path`.
+Several mobs can share a vnum, so the exact name takes priority over other
+portraits with the same number. When the matching file arrives, the combat
+panel repaints the portrait and raises the health bar and any inspection
+overlay. It leaves the caption, health value and combat pulse alone. A
+change of opponent, the end of combat or a defeat fade can make a download
+irrelevant. In that case the file stays cached for the next encounter.
+
 Files appears beside Affects and Quest Status when there is transfer work. Automatic sync does not steal focus; a manual check can select Files when downloads are found. The top bar summarizes bytes and file counts (count-based progress if sizes are unknown). Each row shows one file, with source URL, local path, bytes and any error in its tooltip. Native sound playback provides completion/failure, not incremental byte counts. The view retains up to 16 recent entries and ordinarily disappears 12 seconds after activity ends; it stays while being read. No Files tab on a cache hit is expected.
 
 [[asset-names]]

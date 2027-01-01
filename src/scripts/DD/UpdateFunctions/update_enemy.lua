@@ -17,6 +17,52 @@ local function first_enemy(enemies)
         return nil
 end
 
+local function mob_portrait(enemy)
+        -- DD4 sends the vnum as isnpc on some connections. Zero is a player.
+        local id = tonumber(enemy.vnum) or tonumber(enemy.isnpc) or 0
+        if id > 0 then return DD_GUI.enemy_portrait_path(id, enemy.name) end
+end
+
+local function paint_enemy(path)
+        EnemyTPConsoleTop:clear()
+        DD_GUI.ImageFit:set(EnemyTPConsoleTop, EnemyConsole, path, {
+                fallback = { width = 560, height = 300 },
+                frame = EnemyImageFrame,
+                align_x = "center",
+                stretch = true,
+        })
+end
+
+local function raise_hitpoints()
+        -- The gauge and caption share the panel with the picture.
+        if EnemyConsoleHitpointsContainer and EnemyConsoleHitpointsContainer.raise then
+                EnemyConsoleHitpointsContainer:raise()
+        end
+        if EnemyConsoleHitpoints and EnemyConsoleHitpoints.raise then
+                EnemyConsoleHitpoints:raise()
+        end
+        if EnemyHitpointsLabel and EnemyHitpointsLabel.raise then
+                EnemyHitpointsLabel:raise()
+        end
+end
+
+function DD_GUI.refresh_enemy_image(path)
+        -- A download can finish after a switch of opponent or during the death fade.
+        local char = gmcp and gmcp.Char
+        if DD_GUI.enemy_panel_mode ~= "combat" or DD_GUI.enemy_defeat_active or
+           DD_GUI.enemy_defeat_phase or not char or not char.Vitals or
+           tonumber(char.Vitals.position) ~= 6 or not EnemyTPConsoleTop or
+           not EnemyConsole or not DD_GUI.ImageFit then return end
+
+        local enemy = first_enemy(char.Enemies)
+        local portrait = enemy and mob_portrait(enemy)
+        if not portrait or DD_GUI.asset_path(portrait) ~= path or not file_exists(path) then return end
+
+        paint_enemy(path)
+        raise_hitpoints()
+        if DD_GUI.Inspection then DD_GUI.Inspection:raise() end
+end
+
 function update_enemy()
         local asset_path = DD_GUI.asset_path or function(relative_path)
                 return ms_path .. "/" .. relative_path
@@ -76,46 +122,9 @@ function update_enemy()
                 end
                 EnemyConsole:clear()
                 EnemyInfoConsole:clear()
-                local enemy_image       = asset_path("mobs/20412_the_destroyer.png")
-                local def_enemy_image   = asset_path("mobs/0_default.png")
-                local enemy_vnum = tonumber(enemy.vnum)
-                if enemy_vnum == nil then
-                        enemy_vnum = tonumber(enemy.isnpc) or 0
-                end
-
-                -- Newer GMCP payloads call this vnum; older ones call it isnpc.
-                -- Zero means the enemy is a player and has no mob portrait.
-                if enemy_vnum ~= 0 then
-                        enemy_image = asset_path(DD_GUI.enemy_portrait_path(enemy_vnum, enemy.name))
-                end
-
-                EnemyTPConsoleTop:clear()
-
-                if (file_exists(enemy_image)) then
-                        DD_GUI.ImageFit:set(
-                                EnemyTPConsoleTop,
-                                EnemyConsole,
-                                enemy_image,
-                                {
-                                        fallback = { width = 560, height = 300 },
-                                        frame = EnemyImageFrame,
-                                        align_x = "center",
-                                        stretch = true,
-                                }
-                        )
-                else
-                        DD_GUI.ImageFit:set(
-                                EnemyTPConsoleTop,
-                                EnemyConsole,
-                                def_enemy_image,
-                                {
-                                        fallback = { width = 560, height = 300 },
-                                        frame = EnemyImageFrame,
-                                        align_x = "center",
-                                        stretch = true,
-                                }
-                        )
-                end
+                local portrait = mob_portrait(enemy) or "mobs/20412_the_destroyer.png"
+                local image = asset_path(portrait)
+                paint_enemy(file_exists(image) and image or asset_path("mobs/0_default.png"))
 
                 if enemy.name ~= nil then
                         EnemyInfoConsole:cecho("<white>Enemy: <reset>"..string.format("%-22s", firstToUpper(enemy.name)))
@@ -133,17 +142,7 @@ function update_enemy()
                                 EnemyConsoleHitpoints:setValue(0, 1000)
                         end
 
-                        -- The gauge is a sibling of the text console; keep it
-                        -- above the image and text surfaces after each update.
-                        if EnemyConsoleHitpointsContainer.raise then
-                                EnemyConsoleHitpointsContainer:raise()
-                        end
-                        if EnemyConsoleHitpoints.raise then
-                                EnemyConsoleHitpoints:raise()
-                        end
-                        if EnemyHitpointsLabel.raise then
-                                EnemyHitpointsLabel:raise()
-                        end
+                        raise_hitpoints()
                 end
                 if DD_GUI.Inspection then DD_GUI.Inspection:raise() end
         elseif DD_GUI.maybe_start_enemy_defeat_transition and

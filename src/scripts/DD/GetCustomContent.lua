@@ -194,7 +194,7 @@ local function current_content_prefixes()
     if enemy_vnum and enemy_vnum ~= 0 then
       prefixes[#prefixes + 1] = {
         value = "mobs/" .. enemy_vnum .. "_",
-        priority = 0,
+        priority = 1,
       }
       add_exact_priority(exact,
         DD_GUI.enemy_portrait_path(enemy_vnum, enemy.name), 0)
@@ -319,6 +319,8 @@ function onDownloadDone(_, filename, bytes)
   local path = normalise_download_path(filename)
   if DD_GUI.refresh_room_image and path:match("/custom_rooms/[^/]+%.png$") then
     DD_GUI.refresh_room_image(path)
+  elseif DD_GUI.refresh_enemy_image and path:match("/mobs/[^/]+%.png$") then
+    DD_GUI.refresh_enemy_image(path)
   end
 end
 

@@ -441,3 +441,79 @@ assert(#paintings == 6 and paintings[6] == image)
 assert(table.concat(layers, ",") == "enemy,travel,inspection")
 assert(captions == 3 and not DD_GUI.content_download_active)
 print("Immediate room image refresh checks passed")
+
+-- A combat portrait should appear even if there is no further combat update.
+dofile("src/scripts/DD/HelperFunctions/string_functions.lua")
+dofile("src/scripts/DD/UpdateFunctions/update_enemy.lua")
+DD_GUI.enemy_defeat_phase, DD_GUI.RoomFade.panels.travel = nil, nil
+local pulses, hp_updates = 0, 0
+DD_GUI.start_enemy_combat_pulse = function() pulses = pulses + 1 end
+EnemyConsoleHitpointsContainer = {raise=function() table.insert(layers, "bar") end}
+EnemyConsoleHitpoints = {raise=function() table.insert(layers, "hp") end,
+  setValue=function(_, value) assert(value == 750); hp_updates = hp_updates+1 end}
+EnemyHitpointsLabel = {raise=function() table.insert(layers, "label") end}
+local guard = {isnpc="460",name="an owl's guard?",level="30",hp="15",maxhp="20"}
+local knight = {vnum=460,name="a knight",level=30,hp=15,maxhp=20}
+local portrait = "mobs/460_an_owl_s_guard?.png"
+local guard_file = ms_path .. "/" .. cached(portrait)
+local knight_file = ms_path .. "/mobs/460_a_knight.png"
+gmcp.Char.Vitals.position, gmcp.Char.Enemies = "6", {{guard}}
+paintings, captions = {}, 0
+update_enemy()
+assert(paintings[1]:match("/mobs/0_default.png$"))
+rows = {"700|mobs/460_a_knight.png", "812|"..portrait}
+manifest()
+assert(f.active.path == guard_file)
+layers = {}
+disk[guard_file] = 812
+onDownloadDone("sysDownloadDone", (guard_file:gsub("/", "\\")), 812)
+assert(#paintings == 2 and paintings[2] == guard_file, "the active mob portrait should appear immediately")
+assert(captions == 2 and hp_updates == 1 and pulses == 1 and #downloadQueue == 1)
+assert(table.concat(layers, ",") == "bar,hp,label,inspection")
+fire(DD_GUI.content_download_timer)
+save_active()
+assert(#paintings == 2, "same vnum, different name")
+
+local function request_guard()
+  rows = {tostring(disk[guard_file]+1) .. "|" .. portrait}
+  manifest()
+  assert(f.active.path == guard_file)
+end
+request_guard()
+gmcp.Char.Enemies = {knight, guard}
+update_enemy()
+save_active()
+assert(#paintings == 3 and paintings[3] == knight_file, "the first enemy changed")
+gmcp.Char.Enemies = {{vnum=460,name=guard.name,level=30,hp=15,maxhp=20}}
+update_enemy()
+assert(paintings[4] == guard_file)
+request_guard()
+save_active()
+assert(#paintings == 5 and paintings[5] == guard_file, "refresh an updated file at the same path")
+for _, mode in ipairs({"travel","camp","paused"}) do
+  DD_GUI.enemy_panel_mode = mode
+  request_guard()
+  save_active()
+  assert(#paintings == 5, mode)
+end
+DD_GUI.enemy_panel_mode = "combat"
+request_guard()
+DD_GUI.enemy_defeat_active = true
+save_active()
+DD_GUI.enemy_defeat_active = false
+request_guard()
+gmcp.Char.Vitals.position = 8
+save_active()
+gmcp.Char.Vitals.position = 6
+for _, enemies in ipairs({{}, {{vnum=0,name=guard.name}}, {guard}}) do
+  request_guard()
+  gmcp.Char.Enemies = enemies
+  if enemies[1] == guard then
+    onDownloadError(nil, "HTTP 404", guard_file)
+    fire(DD_GUI.content_download_timer)
+  else
+    save_active()
+  end
+end
+assert(#paintings == 5 and not DD_GUI.content_download_active)
+print("Immediate combat portrait checks passed")
