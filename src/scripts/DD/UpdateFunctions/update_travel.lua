@@ -45,6 +45,34 @@ local function leaveCamp()
     DD_GUI.camp_frame(false)
 end
 
+local function paint_room_image(path)
+    EnemyTPConsoleTop:clear()
+    DD_GUI.ImageFit:set(EnemyTPConsoleTop, EnemyConsole, path, {
+        fallback = { width = 560, height = 300 },
+        frame = EnemyImageFrame,
+        align_x = "center",
+        stretch = true,
+    })
+end
+
+function DD_GUI.refresh_room_image(path)
+    -- We may have moved, fallen asleep or entered combat during the download.
+    local room = gmcp and gmcp.Room and gmcp.Room.Info
+    local vitals = gmcp and gmcp.Char and gmcp.Char.Vitals
+    if DD_GUI.room_withheld or DD_GUI.enemy_panel_mode ~= "travel" or
+       type(room) ~= "table" or type(vitals) ~= "table" or tonumber(vitals.position) == 6 or
+       not EnemyTPConsoleTop or not EnemyConsole or not DD_GUI.ImageFit then return end
+
+    local relative = DD_GUI.room_image_path(room)
+    if not relative or DD_GUI.asset_path(relative) ~= path or not file_exists(path) then return end
+
+    -- Replace just the painting. Keep the caption, entry flash and overlays.
+    paint_room_image(path)
+    if DD_GUI.enemy_defeat_phase == "fade_in" and EnemyFadeLayer then EnemyFadeLayer:raise() end
+    if DD_GUI.RoomFade then DD_GUI.RoomFade:raise()
+    elseif DD_GUI.Inspection then DD_GUI.Inspection:raise() end
+end
+
 function update_travel()
 
     local asset_path = DD_GUI.asset_path or function(relative_path)
@@ -207,65 +235,10 @@ function update_travel()
             sector_name = "Underwater (Ground)"
             end
 
-            -- Custom room images.  If a custom room image exists, use it.
-
-            local custom_room_path
-            local room_name = string.lower(tostring(gmcp.Room.Info.name or ""))
-            room_name = string.gsub(room_name, "/", "_")
-            room_name = string.gsub(room_name, " ", "_")
-            -- Sanitize the relative filename before asset_path() checks the
-            -- profile-owned content directory. Sanitizing the resolved path
-            -- afterward makes asset_path() fall back to the package folder.
-            room_name = string.gsub(room_name, "'", "_")
-            room_name = string.gsub(room_name, "<", "_")
-            room_name = string.gsub(room_name, ">", "_")
-            room_name = string.gsub(room_name, "{", "_")
-
-            if (tonumber(gmcp.Room.Info.vnum) ~= 0) then
-                    custom_room_path = asset_path("custom_rooms/"
-                    ..tonumber(gmcp.Room.Info.vnum)
-                    .."_"
-                    ..room_name
-                    ..".png")
-            end
-
-            if (custom_room_path and file_exists(custom_room_path)) then
-                    room_image = custom_room_path
-            end
-
-            --display(ri_filename)
-
-            --if (tonumber(gmcp.Room.Info.vnum) == 20695) then
-            --        room_image = ms_path .. "/custom_rooms/20695_zeldas_cabin.png"
-            --end
-
-            --display(room_image)
-
-            --if (tonumber(gmcp.Room.Info.vnum) == 20695) then
-            --        room_image = ms_path .. "/custom_rooms/20695_zeldas_cabin.png"
-            --end
-
-            --display(room_image)
-
-            EnemyTPConsoleTop:clear()
-            --EnemyTPConsoleTop:setBackgroundImage([[
-            --background-image: url(]] .. room_image .. [[);
-            --border: 4px solid;
-            --background-position: top left;
-            --background-repeat: no-repeat;]],
-            --"style")
-
-            DD_GUI.ImageFit:set(
-                    EnemyTPConsoleTop,
-                    EnemyConsole,
-                    room_image,
-                    {
-                            fallback = { width = 560, height = 300 },
-                            frame = EnemyImageFrame,
-                            align_x = "center",
-                            stretch = true,
-                    }
-            )
+            local relative = DD_GUI.room_image_path(room)
+            local custom = relative and asset_path(relative)
+            if custom and file_exists(custom) then room_image = custom end
+            paint_room_image(room_image)
 
             local stripped_room_name = string.gsub(gmcp.Room.Info.name, "\{[a-zA-Z]", "")
             stripped_room_name = string.gsub(stripped_room_name, "\<%d+\>", "")

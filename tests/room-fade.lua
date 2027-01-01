@@ -38,6 +38,7 @@ DD_GUI.ImageFit = {set = function(_, top) top:show() end}
 DD_GUI.asset_path = function() return "synthetic.png" end
 function file_exists() return false end
 gmcp = {Room = {}, Char = {Vitals = {position = 8}}}
+dofile(src .. "AssetPaths.lua")
 dofile(src .. "RoomFade.lua")
 dofile(src .. "CompassExits.lua")
 dofile(src .. "UpdateFunctions/update_travel.lua")

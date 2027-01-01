@@ -394,6 +394,18 @@ The package and the art catalogue are released separately. The public https://ww
 
 link:../src/scripts/DD/GetCustomContent.lua[GetCustomContent.lua] checks the manifest on login/reconnect and on a manual `gcc` or `lua bootstrap()`. It scans in batches and queues files that are absent or have a different byte count. This is a *size check*, not a checksum: a same-length replacement will not invalidate an otherwise matching cache. Only one queued download runs at a time. The active room, enemy, avatar/form and requested inspection art take priority over background work without interrupting the transfer in flight. Inspection indexes the catalogue while it is scanned; looking at the object is not required to download it.
 
+When Mudlet reports `sysDownloadDone` for a room, `GetCustomContent.lua`
+passes the completed cache path to `DD_GUI.refresh_room_image` in
+`update_travel.lua`. It checks the currently visible room again. If the
+path matches, it replaces the painting immediately, even when the file
+replaces an older copy under the same name. The caption, entry flash and
+inspection overlay stay in place. A late download for a previous room,
+combat or a blackout stays in the cache until the room is visible again.
+
+Keep the filename rules in `DD_GUI.room_image_path` in `AssetPaths.lua`.
+Queue priority and both painting paths share that function. Compare the
+resolved cache path because Windows may need an escaped filename.
+
 Files appears beside Affects and Quest Status when there is transfer work. Automatic sync does not steal focus; a manual check can select Files when downloads are found. The top bar summarizes bytes and file counts (count-based progress if sizes are unknown). Each row shows one file, with source URL, local path, bytes and any error in its tooltip. Native sound playback provides completion/failure, not incremental byte counts. The view retains up to 16 recent entries and ordinarily disappears 12 seconds after activity ends; it stays while being read. No Files tab on a cache hit is expected.
 
 [[asset-names]]

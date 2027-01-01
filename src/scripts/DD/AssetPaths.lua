@@ -10,6 +10,14 @@ function DD_GUI.media_url_path(relative)
   return (relative:gsub("([^A-Za-z0-9/_.~%-])", function(c) return "%" .. hex(c) end))
 end
 
+-- Queue priority, travel and download completion all use the same room name.
+function DD_GUI.room_image_path(room)
+  local id = tonumber(room.vnum)
+  if not id or id <= 0 or not room.name then return nil end
+  local name = tostring(room.name):lower():gsub("[/ '<>{]", "_")
+  return "custom_rooms/" .. id .. "_" .. name .. ".png"
+end
+
 local function device_name(part)
   local stem = part:match("^[^.]*"):upper():gsub(" +$", "")
   return stem == "CON" or stem == "PRN" or stem == "AUX" or stem == "NUL"

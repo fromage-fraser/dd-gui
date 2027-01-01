@@ -358,3 +358,86 @@ art:inspect({owner="item", vnum=916})
 assert(art.displayed == lute)
 art:stop()
 print("Media Files checks passed")
+
+-- Exercise a real queue completion without another Room.Info or LOOK.
+DD_GUI.ImageFit = nil
+dofile("src/scripts/DD/ImageFit.lua")
+dofile("src/scripts/DD/UpdateFunctions/update_travel.lua")
+local paintings, captions = {}, 0
+local function panel(name)
+  local p = widget()
+  p.name, p.clear, p.raise = name, noop, noop
+  p.get_width, p.get_height = function() return 560 end, function() return 300 end
+  return p
+end
+EnemyConsole, EnemyInfoConsole, EnemyTPConsoleTop = panel("base"), panel("caption"), panel("picture")
+EnemyInfoConsole.cecho = function() captions = captions + 1 end
+EnemyTPConsoleTop.setBackgroundImage = function(_, path) paintings[#paintings+1] = path end
+DD_GUI.enemy_panel_mode, DD_GUI.flash_enemy_panel = "travel", noop
+DD_GUI.set_enemy_panel_border, DD_GUI.set_enemy_hitpoints_visible = noop, noop
+function file_exists(name) return name == FILELIST_LOCAL or disk[name] ~= nil end
+local hall = {vnum="720", name="An Owl's Hall?", sector=1}
+local road = {vnum=721, name="West Road", sector=2}
+local picture = "custom_rooms/720_an_owl_s_hall?.png"
+local image = ms_path .. "/" .. cached(picture)
+gmcp.Room.Info, gmcp.Char.Vitals = hall, {position=8}
+update_travel()
+assert(paintings[1]:match("1_sect_city.png$"))
+rows = {"400|custom_rooms/720_old_title.png", "900|" .. picture}
+manifest()
+assert(f.active.path == image)
+disk[image] = 900
+onDownloadDone("sysDownloadDone", (image:gsub("/", "\\")), 900)
+assert(#paintings == 2 and paintings[2] == image, "the downloaded room should replace the sector immediately")
+assert(captions == 1 and #downloadQueue == 1)
+fire(DD_GUI.content_download_timer)
+save_active()
+assert(#paintings == 2, "another picture for the same vnum must not replace the room")
+
+-- An updated painting can arrive at the same cache path.
+local function start_room()
+  rows = {tostring(disk[image]+1) .. "|" .. picture}
+  manifest()
+  assert(f.active.path == image)
+end
+start_room()
+save_active()
+assert(#paintings == 3 and paintings[3] == image and captions == 1)
+start_room()
+gmcp.Room.Info = road
+update_travel()
+save_active()
+assert(#paintings == 4 and paintings[4]:match("2_sect_field.png$"))
+gmcp.Room.Info = hall
+update_travel()
+assert(#paintings == 5 and paintings[5] == image)
+for _, mode in ipairs({"paused", "combat", "camp", "travel"}) do
+  start_room()
+  DD_GUI.enemy_panel_mode = mode
+  DD_GUI.room_withheld = mode == "travel"
+  save_active()
+  assert(#paintings == 5, mode)
+end
+DD_GUI.room_withheld = false
+start_room()
+gmcp.Char.Vitals.position = "6"
+save_active()
+gmcp.Char.Vitals.position = 8
+start_room()
+onDownloadError(nil, "HTTP 404", image)
+fire(DD_GUI.content_download_timer)
+assert(#paintings == 5 and not DD_GUI.content_download_active)
+-- A new background must stay underneath a fade or an inspection.
+dofile("src/scripts/DD/RoomFade.lua")
+local layers = {}
+DD_GUI.RoomFade.panels.travel = {run=true, layer={raise=function() table.insert(layers, "travel") end}}
+DD_GUI.enemy_defeat_phase = "fade_in"
+EnemyFadeLayer.raise = function() table.insert(layers, "enemy") end
+art.displayed = true
+art.raise = function() table.insert(layers, "inspection") end
+start_room()
+save_active()
+assert(#paintings == 6 and paintings[6] == image)
+assert(table.concat(layers, ",") == "enemy,travel,inspection")
+assert(captions == 3 and not DD_GUI.content_download_active)
+print("Immediate room image refresh checks passed")
