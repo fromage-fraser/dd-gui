@@ -424,6 +424,18 @@ portrait from replacing a newer inspection, even when a mob and an object
 share a vnum. Leaving the room, losing sight or disconnecting cancels the
 pending preview.
 
+Room and object extra descriptions use the same preview. DD4 sends the
+first keyword of the matched description in `Char.Inspection.detail`.
+For example, `look blade` on the executioner's axe selects
+`items/extras/item/3005_axe.png` because the keywords are `axe blade`.
+The temple's `look plaque` selects `custom_rooms/extras/room/3001_plaque.png`.
+Keep the owner, vnum and keyword together when matching these pictures.
+
+A cached detail can appear straight away. If only the ordinary item portrait
+is available while the catalogue is refreshing, `Art:resolve` waits for the
+result. It falls back to the portrait if the list has no matching detail or
+the check fails. A room with no matching detail keeps its normal view.
+
 The 15-second timer keeps waiting while the catalogue is being checked or
 the requested file is queued or downloading. A failed or incomplete transfer
 ends the request without requeuing it. A mob falls back to the default

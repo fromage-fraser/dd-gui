@@ -345,6 +345,8 @@ function onDownloadError(_, reason, badFile)
     clear_content_download_queue()
     set_active_download(nil)
     DD_GUI.content_download_active = false
+    -- A pending detail can now fall back to its cached item picture.
+    if DD_GUI.Inspection then DD_GUI.Inspection:resolve() end
     return
   end
 
@@ -459,6 +461,7 @@ function process_file_list()
     cecho("\n<white>Custom media unable to be checked.\n")
     DD_GUI.content_download_active = false
     DD_GUI.content_sync_interactive = nil
+    if DD_GUI.Inspection then DD_GUI.Inspection:resolve() end
     return
   end
 

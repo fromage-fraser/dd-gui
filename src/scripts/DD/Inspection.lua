@@ -251,16 +251,54 @@ function Art:missing()
   end
 end
 
+-- Offline or during an upgrade the queue can predate this index. Existing
+-- profile art remains usable without waiting for a full manifest download.
+local function cached_entry(owner, id, detail)
+  local root = DD_GUI.content_path .. "/items"
+  local function entry(p)
+    local size = lfs.attributes(DD_GUI.content_path .. "/" .. p, "size")
+    if size and size > 0 then return {path=p, size=size} end
+  end
+  if detail ~= "" then
+    local asset = entry(extra_root[owner] .. id .. "_" .. detail .. ".png")
+    if asset or checking_catalog() then return asset end
+  end
+  if owner ~= "item" or lfs.attributes(root, "mode") ~= "directory" then return end
+  local best
+  for file in lfs.dir(root) do
+    if file:match("^" .. id .. "_.*%.png$") and (not best or file < best) then best = file end
+  end
+  if best then return entry("items/" .. best) end
+end
+
 function Art:resolve()
   local r = self.request
-  if not r or not self.catalog then return end
+  if not r then return end
   if r.room ~= room_id() then self:stop(); return end
+  if not self.catalog then
+    if r.owner == "mob" then
+      local rel = r.portrait
+      if rel:match("^mobs/%d+_[^/\\]+%.png$") then
+        local path = DD_GUI.asset_path(rel)
+        if lfs.attributes(path, "mode") == "file" then self:show(path, r.fields) end
+      end
+    else
+      local cached = cached_entry(r.owner, r.id, r.detail)
+      if cached then self:show(DD_GUI.asset_path(cached.path), r.fields) end
+    end
+    return
+  end
   local asset
   if r.owner == "mob" then
     asset = self.catalog[r.portrait] or self.catalog["mob:" .. r.id]
   else
     local base = r.owner .. ":" .. r.id .. ":"
-    asset = self.catalog[base .. r.detail] or (r.owner == "item" and self.catalog[base])
+    asset = self.catalog[base .. r.detail]
+    -- The new list may have a picture for the detail. Showing the ordinary
+    -- item here would end the request before that picture can arrive.
+    if not asset and r.owner == "item" and not checking_catalog() then
+      asset = self.catalog[base]
+    end
   end
   if not asset then
     if not checking_catalog() then self:missing() end
@@ -285,26 +323,6 @@ function Art:downloaded(path, failed)
   self:show(path, r.fields, true)
 end
 
--- Offline or during an upgrade the queue can predate this index. Existing
--- profile art remains usable without waiting for a full manifest download.
-local function cached_entry(owner, id, detail)
-  local root = DD_GUI.content_path .. "/items"
-  local function entry(p)
-    local size = lfs.attributes(DD_GUI.content_path .. "/" .. p, "size")
-    if size and size > 0 then return {path=p, size=size} end
-  end
-  if detail ~= "" then
-    local asset = entry(extra_root[owner] .. id .. "_" .. detail .. ".png")
-    if asset then return asset end
-  end
-  if owner ~= "item" or lfs.attributes(root, "mode") ~= "directory" then return end
-  local best
-  for file in lfs.dir(root) do
-    if file:match("^" .. id .. "_.*%.png$") and (not best or file < best) then best = file end
-  end
-  if best then return entry("items/" .. best) end
-end
-
 function Art:inspect(data)
   if type(data) ~= "table" then return end
   local owner, id, detail = data.owner, tostring(data.vnum or ""), data.detail or ""
@@ -316,18 +334,6 @@ function Art:inspect(data)
   self:stop()
   self.request = {owner=owner, id=id, detail=detail, room=room_id(), fields=fields}
   if owner == "mob" then self.request.portrait = DD_GUI.enemy_portrait_path(id, data.name) end
-  if not self.catalog then
-    if owner == "mob" then
-      local rel = self.request.portrait
-      if rel:match("^mobs/%d+_[^/\\]+%.png$") then
-        local path = DD_GUI.asset_path(rel)
-        if lfs.attributes(path, "mode") == "file" then self:show(path, fields); return end
-      end
-    else
-      local asset = cached_entry(owner, id, detail)
-      if asset then self:show(DD_GUI.asset_path(asset.path), fields); return end
-    end
-  end
   local r = self.request
   local function expire()
     if self.request ~= r then return end
