@@ -175,11 +175,11 @@ function Art:raise()
   if not self.shade.hidden then self.shade:raise() end
 end
 
-function Art:show(path, fields)
+function Art:show(path, fields, just_downloaded)
+  self:stop()
   if not DD_GUI.EnemyBox then return end
   local w,h = getImageSize(path)
   if not (tonumber(w) and w > 0 and tonumber(h) and h > 0) then return end
-  self:stop()
   self:layers()
   self.displayed = path
   self.fields = fields
@@ -203,7 +203,18 @@ function Art:show(path, fields)
     end
     step()
   end
-  fade(0, 255, function()
+  local function hold()
+    self.shade:hide()
+    after(4, function()
+      fade(0, 255, function()
+        self.canvas:hide()
+        self.caption:hide()
+        self.health:hide()
+        fade(255, 0, function() self:stop() end)
+      end)
+    end)
+  end
+  local function reveal()
     DD_GUI.ImageFit:set(self.picture, self.canvas, path, {
       x_ratio=0, y_ratio=0, width_ratio=1, height_ratio=1, align_x="center", align_y="center", stretch=false})
     self.canvas:show()
@@ -215,22 +226,29 @@ function Art:show(path, fields)
       self.health:show()
     end
     self:raise()
-    fade(255, 0, function()
-      self.shade:hide()
-      after(4, function()
-        fade(0, 255, function()
-          self.canvas:hide()
-          self.caption:hide()
-          self.health:hide()
-          fade(255, 0, function() self:stop() end)
-        end)
-      end)
-    end)
-  end)
+    if just_downloaded then hold() else fade(255, 0, hold) end
+  end
+  -- We've already waited for the download. Give the new picture its full
+  -- four seconds on screen without waiting through another transition.
+  if just_downloaded then reveal() else fade(0, 255, reveal) end
 end
 
 local function room_id()
-  return gmcp and gmcp.Room and gmcp.Room.Info and gmcp.Room.Info.vnum
+  local id = gmcp and gmcp.Room and gmcp.Room.Info and gmcp.Room.Info.vnum
+  return id and tostring(id)
+end
+
+local function checking_catalog()
+  return DD_GUI.content_download_list_active or DD_GUI.content_manifest_scan
+end
+
+function Art:missing()
+  local r = self.request
+  if r and r.owner == "mob" and r.room == room_id() then
+    self:show(DD_GUI.asset_path("mobs/0_default.png"), r.fields)
+  else
+    self:stop()
+  end
 end
 
 function Art:resolve()
@@ -240,23 +258,31 @@ function Art:resolve()
   local asset
   if r.owner == "mob" then
     asset = self.catalog[r.portrait] or self.catalog["mob:" .. r.id]
-    if not asset then self:show(DD_GUI.asset_path("mobs/0_default.png"), r.fields); return end
   else
     local base = r.owner .. ":" .. r.id .. ":"
     asset = self.catalog[base .. r.detail] or (r.owner == "item" and self.catalog[base])
   end
-  if not asset then self:stop(); return end
+  if not asset then
+    if not checking_catalog() then self:missing() end
+    return
+  end
   local path = DD_GUI.asset_path(asset.path)
   if path ~= "" and lfs.attributes(path, "size") == asset.size then
     self:show(path, r.fields)
-  else
+  elseif not checking_catalog() then
     self.wanted = asset.path
-    DD_GUI.request_inspection_media(asset.path, asset.size)
+    r.size = asset.size
+    r.target = DD_GUI.request_inspection_media(asset.path, asset.size)
   end
 end
 
-function Art:downloaded(path)
-  if self.wanted and DD_GUI.asset_path(self.wanted) == path:gsub("\\","/") then self:resolve() end
+function Art:downloaded(path, failed)
+  local r = self.request
+  if not r or not r.target or r.target ~= path then return end
+  if r.room ~= room_id() then self:stop(); return end
+  -- Resolving a short transfer again would queue the same file indefinitely.
+  if failed or lfs.attributes(path, "size") ~= r.size then self:missing(); return end
+  self:show(path, r.fields, true)
 end
 
 -- Offline or during an upgrade the queue can predate this index. Existing
@@ -302,14 +328,19 @@ function Art:inspect(data)
       if asset then self:show(DD_GUI.asset_path(asset.path), fields); return end
     end
   end
-  self.expiry = tempTimer(15, function()
+  local r = self.request
+  local function expire()
+    if self.request ~= r then return end
     self.expiry = nil
-    if owner == "mob" and self.request and self.request.room == room_id() then
-      self:show(DD_GUI.asset_path("mobs/0_default.png"), fields)
+    if r.room ~= room_id() then self:stop(); return end
+    -- The catalogue or a download ahead of us can take longer than 15 seconds.
+    if checking_catalog() or (r.target and DD_GUI.inspection_media_pending(r.target)) then
+      self.expiry = tempTimer(15, expire)
     else
-      self:stop()
+      self:missing()
     end
-  end)
+  end
+  self.expiry = tempTimer(15, expire)
   self:resolve()
 end
 
@@ -322,5 +353,12 @@ end
 Art:unload()
 Art.handlers = {
   registerAnonymousEventHandler("gmcp.Char.Inspection", function() Art:inspect(gmcp.Char.Inspection) end),
+  registerAnonymousEventHandler("gmcp.Room.Info", function()
+    if Art.request and Art.request.room ~= room_id() then Art:stop() end
+  end),
+  registerAnonymousEventHandler("gmcp.Room.Visibility", function()
+    local visibility = gmcp.Room and gmcp.Room.Visibility
+    if Art.request and visibility and visibility.visible == false then Art:stop() end
+  end),
   registerAnonymousEventHandler("sysDisconnectionEvent", function() Art:stop() end),
 }
