@@ -138,16 +138,6 @@ local environment_assets = {
   [12] = "12_sect_underwater_ground.png",
 }
 
-local function room_asset_name(name)
-  return tostring(name or ""):lower()
-    :gsub("/", "_")
-    :gsub(" ", "_")
-    :gsub("'", "_")
-    :gsub("<", "_")
-    :gsub(">", "_")
-    :gsub("{", "_")
-end
-
 local function character_asset_name(name)
   return tostring(name or ""):lower()
     :gsub("[^%w]+", "_")
@@ -211,12 +201,8 @@ local function current_content_prefixes()
     end
   end
 
-  local room_name = type(room) == "table" and room.name
-  local room_vnum = type(room) == "table" and tonumber(room.vnum)
-  if room_vnum and room_vnum ~= 0 and room_name then
-    add_exact_priority(exact,
-      "custom_rooms/" .. room_vnum .. "_" .. room_asset_name(room_name) .. ".png", 0)
-  end
+  local picture = type(room) == "table" and DD_GUI.room_image_path(room)
+  if picture then add_exact_priority(exact, picture, 0) end
 
   local base = type(character) == "table" and character.Base
   local vitals = type(character) == "table" and character.Vitals
@@ -328,8 +314,12 @@ function onDownloadDone(_, filename, bytes)
   DD_GUI.Files:finish(bytes, nil, #downloadQueue)
   set_active_download(nil)
   if DD_GUI.Inspection then DD_GUI.Inspection:downloaded(filename) end
-  -- Yield to the client event loop before starting another request.
+  -- Keep the queue moving even if the panel is being rebuilt.
   schedule_next_download()
+  local path = normalise_download_path(filename)
+  if DD_GUI.refresh_room_image and path:match("/custom_rooms/[^/]+%.png$") then
+    DD_GUI.refresh_room_image(path)
+  end
 end
 
 function onDownloadError(_, reason, badFile)
