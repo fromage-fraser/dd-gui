@@ -62,7 +62,7 @@ There are text and timer entry points as well. Despite its name, the link:../src
 
 Travel mode shows area and sector, room name, and visible room flags (`None` when empty). It does not show an enemy health gauge. Combat uses the first enemy's name, image and hitpoints; both the old nested row with `isnpc` and the flat row with `vnum` are supported. Clamp the gauge so even an out-of-range value cannot extend it past the image. When combat ends, fade through black to the replacement. A new active enemy takes priority over an outgoing transition.
 
-An inspection is an overlay, not a change of target. For example, after DD4 resolves `examine lute`, `Char.Inspection` identifies an `item` owner, prototype vnum and optional detail key. `Inspection.lua` resolves art through the catalogue, fades it in, holds for four seconds and fades back to the *current* underlying view. With item stats present the caption shows name, type, weight, base value (not a shop price) and level. Older payloads need not have stats. The same path supports successful look, read, examine, vault inspect and immortal ostat operations that emit the event.
+An inspection is an overlay, not a change of target. For example, after DD4 resolves `examine lute`, `Char.Inspection` identifies an `item` owner, prototype vnum and optional detail key. `Inspection.lua` resolves art through the catalogue. Cached images fade in as usual. A newly downloaded image appears immediately. Both stay on screen for four seconds before fading back to the *current* underlying view. With item stats present the caption shows name, type, weight, base value (not a shop price) and level. Older payloads need not have stats. The same path supports successful look, read, examine, vault inspect and immortal ostat operations that emit the event.
 
 Looking at a visible NPC previews its name and a snapshot of that individual's HP, without its level. An unknown mob portrait may fall back to the default; an object without art gets no placeholder. A missing room extra leaves the room view alone. Looking at a player or listing the room is not a mob inspection. To add art without changing Lua, see <<asset-names>>.
 
@@ -415,6 +415,19 @@ panel repaints the portrait and raises the health bar and any inspection
 overlay. It leaves the caption, health value and combat pulse alone. A
 change of opponent, the end of combat or a defeat fade can make a download
 irrelevant. In that case the file stays cached for the next encounter.
+
+For a mob or object inspection, `Art:resolve` in `Inspection.lua` asks
+`DD_GUI.request_inspection_media` for the image and records its exact cache
+path. When the download finishes, `Art:downloaded` checks that the path,
+room and file size still match the pending request. This keeps a late
+portrait from replacing a newer inspection, even when a mob and an object
+share a vnum. Leaving the room, losing sight or disconnecting cancels the
+pending preview.
+
+The 15-second timer keeps waiting while the catalogue is being checked or
+the requested file is queued or downloading. A failed or incomplete transfer
+ends the request without requeuing it. A mob falls back to the default
+portrait. An object leaves the underlying panel visible.
 
 Files appears beside Affects and Quest Status when there is transfer work. Automatic sync does not steal focus; a manual check can select Files when downloads are found. The top bar summarizes bytes and file counts (count-based progress if sizes are unknown). Each row shows one file, with source URL, local path, bytes and any error in its tooltip. Native sound playback provides completion/failure, not incremental byte counts. The view retains up to 16 recent entries and ordinarily disappears 12 seconds after activity ends; it stays while being read. No Files tab on a cache hit is expected.
 

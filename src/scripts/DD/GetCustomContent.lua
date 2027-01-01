@@ -313,10 +313,10 @@ function onDownloadDone(_, filename, bytes)
 
   DD_GUI.Files:finish(bytes, nil, #downloadQueue)
   set_active_download(nil)
-  if DD_GUI.Inspection then DD_GUI.Inspection:downloaded(filename) end
   -- Keep the queue moving even if the panel is being rebuilt.
   schedule_next_download()
   local path = normalise_download_path(filename)
+  if DD_GUI.Inspection then DD_GUI.Inspection:downloaded(path) end
   if DD_GUI.refresh_room_image and path:match("/custom_rooms/[^/]+%.png$") then
     DD_GUI.refresh_room_image(path)
   elseif DD_GUI.refresh_enemy_image and path:match("/mobs/[^/]+%.png$") then
@@ -351,6 +351,7 @@ function onDownloadError(_, reason, badFile)
   DD_GUI.Files:finish(nil, reason or "Download failed", #downloadQueue)
   set_active_download(nil)
   schedule_next_download()
+  if DD_GUI.Inspection then DD_GUI.Inspection:downloaded(normalise_download_path(badFile), true) end
 end
 
 local function request_download(path, url)
@@ -476,14 +477,24 @@ function process_file_list()
   process_file_list_chunk(scan)
 end
 
+function DD_GUI.inspection_media_pending(path)
+  if is_same_download(path, active_download_path) then return true end
+  for _, queued in ipairs(downloadQueue) do
+    if queued.saveto == path then return true end
+  end
+  return false
+end
+
+-- Return the exact cache destination even when we're already downloading it.
 -- Promote a manifest entry, or re-fetch it if its cached copy disappeared.
 function DD_GUI.request_inspection_media(relative, size)
   local item = media_item(relative, size)
-  if not item or is_same_download(item.saveto, active_download_path) then return end
+  if not item then return end
+  if is_same_download(item.saveto, active_download_path) then return item.saveto end
   for i, queued in ipairs(downloadQueue) do
     if queued.saveto == item.saveto then
       table.insert(downloadQueue, 1, table.remove(downloadQueue, i))
-      return
+      return item.saveto
     end
   end
   if DD_GUI.content_manifest_scan or isDownloadingFileList then return end
@@ -494,6 +505,7 @@ function DD_GUI.request_inspection_media(relative, size)
   table.insert(downloadQueue, 1, item)
   DD_GUI.content_download_active = true
   schedule_next_download(0)
+  return item.saveto
 end
 
 function start_next_download()

@@ -32,6 +32,8 @@ dofile("src/scripts/DD/folder.lua")
 dofile("src/scripts/DD/AssetPaths.lua")
 dofile("src/scripts/DD/MediaFiles.lua")
 dofile("src/scripts/DD/Inspection.lua")
+-- The stub keeps only one handler per event. Save this one before bootstrap.
+local inspectionRoomChanged = handlers["gmcp.Room.Info"]
 dofile("src/scripts/DD/DD_GUI.AffectsBox.lua")
 dofile("src/scripts/DD/GetCustomContent.lua")
 local f, tabs = DD_GUI.Files, DD_GUI.Affects
@@ -328,6 +330,99 @@ assert(not art.health.hidden and art.health.hp==100 and art.health.text=="HITS")
 assert(printed=="Name: The guard" and DD_GUI.enemy_panel_mode=="combat")
 while art.timer do fire(art.timer) end
 assert(art.health.hidden and art.caption.hidden and art.canvas.hidden and DD_GUI.enemy_panel_mode=="combat")
+
+-- One LOOK must be enough, even if the file list or transfer takes over 15s.
+do
+  local paintings = {}
+  DD_GUI.ImageFit.set = function(_, _, _, path) paintings[#paintings+1] = path end
+  local guard = {owner="mob", vnum=780, name="a guard?", hp=5, maxhp=20}
+  local sword = {owner="item", vnum=780, name="a sword", type="weapon", weight=2, value=6, level=8}
+  local mob_art = "mobs/780_a_guard?.png"
+  local object_art = "items/780_a_sword.png"
+  gmcp.Char = {}
+  local function inspect(data)
+    gmcp.Char.Inspection = data
+    handlers["gmcp.Char.Inspection"]()
+  end
+  local function slow()
+    if art.expiry then fire(art.expiry) end
+    assert(art.request and not art.displayed, "keep waiting for the requested image")
+  end
+  local function finish()
+    local e = assert(f.active)
+    disk[e.path] = e.size
+    onDownloadDone("sysDownloadDone", (e.path:gsub("/", "\\")), e.size)
+    return e.path
+  end
+  rows = {"330|"..object_art, "710|"..mob_art, "410|items/extras/item/780_hilt.png"}
+  get_custom_content()
+  inspect(mob)
+  assert(art.displayed == ms_path.."/"..portrait, "cached art works during a catalogue refresh")
+  inspect(guard)
+  slow()
+  onDownloadDone(nil, FILELIST_LOCAL)
+  fire(DD_GUI.content_download_timer)
+  assert(f.active.path == ms_path.."/"..cached(mob_art))
+  slow()
+  local completed = finish()
+  assert(paintings[1] == completed and not art.canvas.hidden and art.shade.hidden)
+  assert(not art.health.hidden and art.health.hp == 25 and printed == "Name: A guard?")
+  assert(not art.request and not art.wanted)
+  inspect(sword)
+  sword.value = 200
+  slow()
+  fire(DD_GUI.content_download_timer)
+  slow()
+  completed = finish()
+  assert(paintings[2] == completed and art.fields.value == "6" and not art.caption.hidden and art.health.hidden)
+  while art.timer do fire(art.timer) end
+  assert(art.canvas.hidden and art.caption.hidden and DD_GUI.enemy_panel_mode == "combat")
+
+  -- A new inspection wins even with matching vnums. The old file still caches.
+  fire(DD_GUI.content_download_timer)
+  sword.detail = "hilt"
+  inspect(sword)
+  disk[ms_path.."/"..cached(mob_art)] = nil
+  inspect(guard)
+  finish()
+  assert(art.wanted == mob_art and #paintings == 2)
+  fire(DD_GUI.content_download_timer)
+  local original = gmcp.Room.Info.vnum
+  gmcp.Room.Info.vnum = 99
+  inspectionRoomChanged()
+  gmcp.Room.Info.vnum = original
+  inspectionRoomChanged()
+  finish()
+  assert(not art.request and #paintings == 2)
+  fire(DD_GUI.content_download_timer)
+
+  disk[ms_path.."/"..object_art] = nil
+  sword.detail = ""
+  inspect(sword)
+  fire(DD_GUI.content_download_timer)
+  onDownloadError(nil, "HTTP 404", f.active.path)
+  fire(DD_GUI.content_download_timer)
+  assert(not art.request and not art.displayed and not DD_GUI.content_download_active)
+  inspect(sword)
+  fire(DD_GUI.content_download_timer)
+  disk[f.active.path] = 12
+  onDownloadDone(nil, f.active.path, 12)
+  fire(DD_GUI.content_download_timer)
+  assert(not art.request and #paintings == 2 and not f.active, "do not requeue a truncated file forever")
+  inspect(sword)
+  fire(DD_GUI.content_download_timer)
+  gmcp.Room.Visibility = {visible=false}
+  handlers["gmcp.Room.Visibility"]()
+  gmcp.Room.Visibility = nil
+  assert(not art.request)
+  inspect(sword)
+  handlers.sysDisconnectionEvent()
+  finish()
+  fire(DD_GUI.content_download_timer)
+  assert(not art.displayed and #paintings == 2)
+  DD_GUI.ImageFit.set = noop
+end
+print("Delayed inspection downloads passed")
 
 -- DD4's autocoin look-in event can race the combat-to-room fade. Even a
 -- cached portrait for the shared corpse must not cover the dying mob.
